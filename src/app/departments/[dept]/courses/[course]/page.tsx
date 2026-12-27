@@ -1,19 +1,19 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import GuidedStepHeader from "@/components/guided-step-shell";
+import CanonicalRedirect from "@/components/canonical-redirect";
 import { JsonLd, buildBreadcrumbJsonLd } from "@/components/json-ld";
+import PaperRow from "@/components/paper-row";
+import PapersBrowser from "@/app/papers/papers-browser";
 import {
   SITE_NAME,
   formatCourseHeading,
   getAllCourses,
   getCourseBySlug,
   getCoursePath,
-  getDepartmentBySlug,
   getDepartmentPath,
-  hasAnyTeacherOrSection,
 } from "@/lib/catalog";
-import CourseFilters from "./course-filters";
+import { validateDeptCourseRelation } from "@/lib/paper-routes";
 
 export function generateStaticParams() {
   return getAllCourses().map((course) => ({
@@ -26,21 +26,21 @@ export async function generateMetadata({
   params,
 }: PageProps<"/departments/[dept]/courses/[course]">): Promise<Metadata> {
   const { dept, course } = await params;
-  const department = getDepartmentBySlug(dept);
-  if (!department) {
+  const relation = validateDeptCourseRelation(dept, course);
+  if (!relation) {
     return { title: `Not found | ${SITE_NAME}` };
   }
-  const found = getCourseBySlug(department.slug, course);
+  const found = getCourseBySlug(relation.department.slug, relation.subject.slug);
   if (!found) {
     return { title: `Not found | ${SITE_NAME}` };
   }
 
   const heading = formatCourseHeading(found.summary);
-  const path = getCoursePath(department.slug, found.summary.courseSlug);
+  const path = getCoursePath(relation.department.slug, found.summary.courseSlug);
 
   return {
-    title: `${heading} — ${department.name} | ${SITE_NAME}`,
-    description: `${found.summary.count} sample past paper listings for ${heading} (${department.name}): ${found.summary.midtermCount} Midterm, ${found.summary.finalCount} Final.`,
+    title: `${heading} — ${relation.department.name} | ${SITE_NAME}`,
+    description: `${found.summary.count} sample past paper listings for ${heading} (${relation.department.name}): ${found.summary.midtermCount} Midterm, ${found.summary.finalCount} Final.`,
     alternates: { canonical: path },
     robots: { index: true, follow: true },
   };
@@ -50,64 +50,59 @@ export default async function CoursePage({
   params,
 }: PageProps<"/departments/[dept]/courses/[course]">) {
   const { dept, course } = await params;
-  const department = getDepartmentBySlug(dept);
-  if (!department) {
+  const relation = validateDeptCourseRelation(dept, course);
+  if (!relation) {
     notFound();
   }
-  const found = getCourseBySlug(department.slug, course);
+  const found = getCourseBySlug(relation.department.slug, relation.subject.slug);
   if (!found) {
     notFound();
   }
 
-  const canonicalPath = getCoursePath(department.slug, found.summary.courseSlug);
-  if (dept !== department.slug || course !== found.summary.courseSlug) {
-    redirect(canonicalPath);
+  const canonicalPath = getCoursePath(
+    relation.department.slug,
+    found.summary.courseSlug,
+  );
+  if (dept !== relation.department.slug || course !== found.summary.courseSlug) {
+    return (
+      <Suspense fallback={null}>
+        <CanonicalRedirect to={canonicalPath} />
+      </Suspense>
+    );
   }
 
   const heading = formatCourseHeading(found.summary);
-  const totalSteps = hasAnyTeacherOrSection(found.papers) ? 6 : 5;
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: "Home", path: "/" },
-    { name: "Departments", path: "/papers" },
-    { name: department.name, path: getDepartmentPath(department.slug) },
+    { name: "Papers", path: "/papers" },
+    {
+      name: relation.department.name,
+      path: getDepartmentPath(relation.department.slug),
+    },
     { name: heading, path: canonicalPath },
   ]);
 
   return (
     <>
       <JsonLd data={breadcrumbJsonLd} />
-
       <Suspense
         fallback={
-          <div className="flex flex-col gap-5">
-            <GuidedStepHeader
-              backLabel={`Back to ${department.name}`}
-              backHref={getDepartmentPath(department.slug)}
-              breadcrumbs={[
-                { label: "Home", href: "/" },
-                { label: "Departments", href: "/papers" },
-                { label: department.name, href: getDepartmentPath(department.slug) },
-                { label: heading },
-              ]}
-              step={4}
-              totalSteps={totalSteps}
-              question="Midterm or Final?"
-              context={`${department.name} · ${heading}`}
-            />
-            <div className="border border-rule bg-surface px-4 py-6 text-sm text-ink-muted">
-              Loading options...
-            </div>
+          <div className="flex flex-col gap-4">
+            <h1 className="text-2xl font-semibold text-ink">{heading}</h1>
+            <ul className="divide-y divide-rule border border-rule bg-surface">
+              {found.papers.map((paper) => (
+                <PaperRow key={paper.id} paper={paper} showExamAndYear />
+              ))}
+            </ul>
           </div>
         }
       >
-        <CourseFilters
-          departmentSlug={department.slug}
-          departmentName={department.name}
-          courseSlug={found.summary.courseSlug}
-          courseName={found.summary.course}
-          courseHeading={heading}
-          papers={found.papers}
+        <PapersBrowser
+          pathFilters={{
+            department: relation.department.slug,
+            subject: found.summary.courseSlug,
+          }}
         />
       </Suspense>
     </>

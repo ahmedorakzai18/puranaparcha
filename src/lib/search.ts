@@ -1,6 +1,7 @@
 import {
   DEPARTMENTS,
   EXAM_TYPES,
+  PAPER_STATUSES,
   SAMPLE_PAPERS,
   STANDARD_SEMESTERS,
   countPapersForDepartment,
@@ -17,10 +18,12 @@ import {
   getDepartmentPath,
   getPaperPath,
   getSemesterByValue,
+  getVisiblePapers,
   normalizeCourseCode,
   type ExamType,
   type PaperStatus,
   type SamplePaper,
+  type Subject,
 } from "./catalog";
 
 export type SearchSort = "best" | "year" | "course" | "recent";
@@ -203,10 +206,14 @@ export function parseSearchFilters(
   const teacher = parseListParam(params, "teacher");
   const section = parseListParam(params, "section");
 
-  const validStatuses = new Set(getAllStatuses().map((s) => s.toLowerCase()));
-  const status = parseListParam(params, "status")
-    .filter((s) => validStatuses.has(s.toLowerCase()))
-    .map(() => "Sample" as const);
+  const statusByLower = new Map(PAPER_STATUSES.map((s) => [s.toLowerCase(), s]));
+  const status = Array.from(
+    new Set(
+      parseListParam(params, "status")
+        .map((s) => statusByLower.get(s.toLowerCase()))
+        .filter((s): s is PaperStatus => s !== undefined),
+    ),
+  );
 
   const rawSort = getSingleParam(params, "sort").toLowerCase();
   const sort: SearchSort =
@@ -402,7 +409,84 @@ export function suggestCorrectedQuery(rawQuery: string): string | null {
   return candidate.toLowerCase() === trimmed.toLowerCase() ? null : candidate;
 }
 
-function scorePaperForQuery(
+/**
+ * Scores a subject/course against a query using the same normalized course-code
+ * pinning, alias matching, and compact-text rules as paper search, without
+ * matching unrelated paper topics or exam words.
+ */
+export function scoreSubjectForQuery(
+  subject: Pick<Subject, "name" | "courseCode" | "normalizedCourseCode" | "aliases">,
+  rawQuery: string,
+): { matched: boolean; score: number; exactCode: boolean } {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) {
+    return { matched: true, score: 0, exactCode: false };
+  }
+
+  const normalizedQueryCode = normalizeCourseCode(query);
+  if (
+    normalizedQueryCode &&
+    subject.normalizedCourseCode &&
+    normalizedQueryCode === subject.normalizedCourseCode
+  ) {
+    return { matched: true, score: 1000, exactCode: true };
+  }
+
+  const nameLower = subject.name.toLowerCase();
+  const codeLower = subject.courseCode?.toLowerCase() ?? "";
+  const aliasesLower = subject.aliases.map((a) => a.toLowerCase());
+
+  if (nameLower === query || aliasesLower.includes(query)) {
+    return { matched: true, score: 500, exactCode: false };
+  }
+
+  let score = 0;
+  let allTokensMatch = true;
+  const tokens = query.split(/\s+/).filter(Boolean);
+
+  for (const token of tokens) {
+    const tokenCode = normalizeCourseCode(token);
+    if (
+      tokenCode &&
+      subject.normalizedCourseCode &&
+      tokenCode === subject.normalizedCourseCode
+    ) {
+      score += 400;
+    } else if (nameLower.includes(token)) {
+      score += 60;
+    } else if (aliasesLower.some((alias) => alias === token || alias.includes(token))) {
+      score += 55;
+    } else if (
+      codeLower.includes(token) ||
+      (tokenCode !== null && (subject.normalizedCourseCode?.includes(tokenCode) ?? false))
+    ) {
+      score += 50;
+    } else {
+      allTokensMatch = false;
+      break;
+    }
+  }
+
+  if (!allTokensMatch) {
+    const compactQ = compactText(query);
+    if (compactQ.length >= 3) {
+      const compactSubject = compactText(
+        [subject.name, subject.courseCode ?? "", ...subject.aliases].join(" "),
+      );
+      if (compactSubject.includes(compactQ)) {
+        return { matched: true, score: 45, exactCode: false };
+      }
+    }
+    return { matched: false, score: 0, exactCode: false };
+  }
+
+  if (nameLower.includes(query)) {
+    score += 30;
+  }
+  return { matched: true, score, exactCode: false };
+}
+
+export function scorePaperForQuery(
   paper: SamplePaper,
   rawQuery: string,
 ): { matched: boolean; score: number; exactCode: boolean } {
@@ -572,10 +656,11 @@ function matchesFacetFilters(
 }
 
 export function runSearch(filters: SearchFilters): SearchResult {
+  const visiblePapers = getVisiblePapers(SAMPLE_PAPERS);
   let effectiveQuery = filters.q;
   let appliedCorrection: string | null = null;
 
-  let matched = SAMPLE_PAPERS.filter((paper) =>
+  let matched = visiblePapers.filter((paper) =>
     matchesFacetFilters(paper, filters),
   );
 
@@ -584,7 +669,7 @@ export function runSearch(filters: SearchFilters): SearchResult {
     const corrected = suggestCorrectedQuery(filters.q);
     if (corrected) {
       const correctedFilters: SearchFilters = { ...filters, q: corrected };
-      const correctedMatches = SAMPLE_PAPERS.filter((paper) =>
+      const correctedMatches = visiblePapers.filter((paper) =>
         matchesFacetFilters(paper, correctedFilters),
       );
       if (correctedMatches.length > 0) {
@@ -598,7 +683,7 @@ export function runSearch(filters: SearchFilters): SearchResult {
   const exactCodeMatchIds = new Set<string>();
   const scored = new Map<string, number>();
 
-  for (const paper of SAMPLE_PAPERS) {
+  for (const paper of visiblePapers) {
     const result = scorePaperForQuery(paper, effectiveQuery);
     if (result.exactCode && !appliedCorrection) {
       exactCodeMatchIds.add(paper.id);
@@ -644,25 +729,25 @@ export function runSearch(filters: SearchFilters): SearchResult {
   const items = matched.slice(start, start + PAGE_SIZE);
 
   // Facets show counts matching ALL other active filters (OR within facet, AND across)
-  const deptPool = SAMPLE_PAPERS.filter((p) =>
+  const deptPool = visiblePapers.filter((p) =>
     matchesFacetFilters(p, effectiveFilters, "dept"),
   );
-  const examPool = SAMPLE_PAPERS.filter((p) =>
+  const examPool = visiblePapers.filter((p) =>
     matchesFacetFilters(p, effectiveFilters, "exam"),
   );
-  const yearPool = SAMPLE_PAPERS.filter((p) =>
+  const yearPool = visiblePapers.filter((p) =>
     matchesFacetFilters(p, effectiveFilters, "year"),
   );
-  const semesterPool = SAMPLE_PAPERS.filter((p) =>
+  const semesterPool = visiblePapers.filter((p) =>
     matchesFacetFilters(p, effectiveFilters, "semester"),
   );
-  const teacherPool = SAMPLE_PAPERS.filter((p) =>
+  const teacherPool = visiblePapers.filter((p) =>
     matchesFacetFilters(p, effectiveFilters, "teacher"),
   );
-  const sectionPool = SAMPLE_PAPERS.filter((p) =>
+  const sectionPool = visiblePapers.filter((p) =>
     matchesFacetFilters(p, effectiveFilters, "section"),
   );
-  const statusPool = SAMPLE_PAPERS.filter((p) =>
+  const statusPool = visiblePapers.filter((p) =>
     matchesFacetFilters(p, effectiveFilters, "status"),
   );
 
@@ -748,7 +833,7 @@ export function runSearch(filters: SearchFilters): SearchResult {
     ];
     for (const item of checkList) {
       if (!item.active) continue;
-      const count = SAMPLE_PAPERS.filter((p) =>
+      const count = visiblePapers.filter((p) =>
         matchesFacetFilters(p, filters, item.facet),
       ).length;
       if (count > 0) {
@@ -869,7 +954,7 @@ export function getAutocompleteSuggestions(
         (compact.length >= 2 && compactText(text).includes(compact))
       );
     }).map((sem) => {
-      const count = SAMPLE_PAPERS.filter(
+      const count = getVisiblePapers(SAMPLE_PAPERS).filter(
         (paper) => formatSemester(paper.semester) === sem.label,
       ).length;
       return {
@@ -886,7 +971,7 @@ export function getAutocompleteSuggestions(
       const examLower = exam.toLowerCase();
       return examLower.includes(lower) || lower === "mid" && exam === "Midterm";
     }).map((exam) => {
-      const count = SAMPLE_PAPERS.filter((p) => p.examType === exam).length;
+      const count = getVisiblePapers(SAMPLE_PAPERS).filter((p) => p.examType === exam).length;
       return {
         id: `${idPrefix}-exam-${exam.toLowerCase()}`,
         label: `${exam} papers`,
@@ -923,7 +1008,7 @@ export function getAutocompleteSuggestions(
         searchQuery: course.course,
       }));
 
-    const matchingPapers = SAMPLE_PAPERS.filter(
+    const matchingPapers = getVisiblePapers(SAMPLE_PAPERS).filter(
       (paper) => scorePaperForQuery(paper, q).matched,
     );
     const papers: AutocompleteItem[] = matchingPapers

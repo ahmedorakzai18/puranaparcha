@@ -22,11 +22,14 @@ import {
   getPaperRouteSegment,
   getSemesterPath,
   getSemesterSlug,
+  getVisiblePapers,
+  isWithdrawnPaper,
 } from "@/lib/catalog";
+import { getCrossDepartmentSubjectUrl } from "@/lib/paper-routes";
 import PaperActions from "./paper-actions";
 
 export function generateStaticParams() {
-  return SAMPLE_PAPERS.map((paper) => ({
+  return getVisiblePapers(SAMPLE_PAPERS).map((paper) => ({
     paper: getPaperRouteSegment(paper),
   }));
 }
@@ -38,6 +41,14 @@ export async function generateMetadata({
   const paper = getPaperByRouteParam(rawParam);
   if (!paper) {
     return { title: `Paper not found | ${SITE_NAME}` };
+  }
+
+  if (isWithdrawnPaper(paper)) {
+    return {
+      title: `Listing withdrawn | ${SITE_NAME}`,
+      description: `This listing (#${paper.id}) has been withdrawn from the archive.`,
+      robots: { index: false, follow: false },
+    };
   }
 
   const department = getDepartmentBySlug(paper.department);
@@ -71,15 +82,60 @@ export default async function PaperDetailPage({
   const departmentName = department?.name ?? paper.department;
   const courseHeading = formatCourseHeading(paper);
   const coursePath = getCoursePath(paper.department, paper.courseSlug);
+  const crossDeptSubjectUrl = getCrossDepartmentSubjectUrl(paper.courseSlug);
   const semesterLabel = formatSemester(paper.semester);
   const semesterSlug = getSemesterSlug(paper.semester);
 
-  const otherPapersForCourse = SAMPLE_PAPERS.filter(
-    (item) =>
-      item.department === paper.department &&
-      item.courseSlug === paper.courseSlug &&
-      item.id !== paper.id,
-  ).sort((a, b) => b.year - a.year || a.examType.localeCompare(b.examType));
+  if (isWithdrawnPaper(paper)) {
+    return (
+      <article className="flex flex-col gap-6">
+        <Breadcrumbs
+          backLabel="Back to Papers"
+          backHref="/papers"
+          items={[
+            { label: "Home", href: "/" },
+            { label: "Papers", href: "/papers" },
+            { label: `Withdrawn #${paper.id}` },
+          ]}
+        />
+        <div
+          role="note"
+          className="flex flex-col gap-3 border border-rule-strong bg-surface px-4 py-5 sm:px-5"
+        >
+          <h1 className="text-xl font-semibold text-ink">
+            This listing has been withdrawn
+          </h1>
+          <p className="max-w-2xl text-sm leading-relaxed text-ink-secondary">
+            Listing #{paper.id} is no longer included in archive listings,
+            counts, or filters. No file or preview is available.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/papers"
+              className="inline-flex min-h-10 items-center justify-center rounded-control border border-rule-strong bg-background px-4 text-sm font-medium text-ink hover:border-ink hover:bg-surface-subtle"
+            >
+              Browse papers
+            </Link>
+            <Link
+              href={`/report?paper=${encodeURIComponent(paper.id)}&url=${encodeURIComponent(canonicalPath)}`}
+              className="inline-flex min-h-10 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 text-sm font-medium text-ink hover:border-ink hover:bg-surface-subtle"
+            >
+              Report issue
+            </Link>
+          </div>
+        </div>
+      </article>
+    );
+  }
+
+  const otherPapersForCourse = getVisiblePapers(SAMPLE_PAPERS)
+    .filter(
+      (item) =>
+        item.department === paper.department &&
+        item.courseSlug === paper.courseSlug &&
+        item.id !== paper.id,
+    )
+    .sort((a, b) => b.year - a.year || a.examType.localeCompare(b.examType));
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -342,25 +398,43 @@ export default async function PaperDetailPage({
         </p>
       </section>
 
-      {/* Other papers for course */}
-      {otherPapersForCourse.length > 0 && (
-        <section
-          aria-labelledby="other-course-papers-heading"
-          className="flex flex-col gap-2.5 border-t border-rule pt-5"
-        >
+      {/* Subject navigation + other papers for course */}
+      <section
+        aria-labelledby="other-course-papers-heading"
+        className="flex flex-col gap-3 border-t border-rule pt-5"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2
             id="other-course-papers-heading"
             className="text-base font-semibold text-ink"
           >
-            Other listings for {paper.course}
+            {otherPapersForCourse.length > 0
+              ? `Other listings for ${paper.course}`
+              : `More in ${paper.course}`}
           </h2>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            <Link
+              href={crossDeptSubjectUrl}
+              className="font-medium text-highlight-text underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
+            >
+              View all {paper.course} papers
+            </Link>
+            <Link
+              href={coursePath}
+              className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 hover:text-ink hover:decoration-ink"
+            >
+              {departmentName} &mdash; {paper.course}
+            </Link>
+          </div>
+        </div>
+        {otherPapersForCourse.length > 0 && (
           <ul className="divide-y divide-rule border border-rule bg-surface">
             {otherPapersForCourse.map((item) => (
               <PaperRow key={item.id} paper={item} showExamAndYear />
             ))}
           </ul>
-        </section>
-      )}
+        )}
+      </section>
     </article>
   );
 }

@@ -1,5 +1,39 @@
 export type ExamType = "Midterm" | "Final";
-export type PaperStatus = "Sample";
+export type PaperStatus = "Sample" | "Real" | "Withdrawn";
+
+export const PAPER_STATUSES: PaperStatus[] = ["Sample", "Real", "Withdrawn"];
+
+export function isWithdrawnPaper(paper: SamplePaper): boolean {
+  return paper.status === "Withdrawn";
+}
+
+export function getVisiblePapers(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): SamplePaper[] {
+  return papers.filter((paper) => !isWithdrawnPaper(paper));
+}
+
+export const UNIDENTIFIED_TEACHER = "Unidentified";
+
+/**
+ * Verified teacher alias mappings (normalized alias -> canonical name).
+ * Intentionally empty until verified instructor names are recorded.
+ */
+export const TEACHER_ALIASES: Record<string, string> = {};
+
+export type SubjectOffering = {
+  department: string;
+  semester: string;
+};
+
+export type Subject = {
+  slug: string;
+  name: string;
+  courseCode: string | null;
+  normalizedCourseCode: string | null;
+  aliases: string[];
+  offerings: SubjectOffering[];
+};
 
 export type Department = {
   slug: string;
@@ -597,6 +631,118 @@ export function formatTeacher(teacher: string | null): string {
   return teacher && teacher.trim() ? teacher.trim() : "Not recorded";
 }
 
+/**
+ * Normalizes a teacher string for alias lookup so formatting differences
+ * like "Dr. M. Ali", "dr m ali", and "DR. M.  ALI" map to the same key.
+ */
+export function normalizeTeacherKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Returns the canonical teacher name when recorded, or "Unidentified" when
+ * missing/unknown. Never guesses a teacher name.
+ */
+export function resolveCanonicalTeacher(
+  teacher: string | null | undefined,
+  aliases: Record<string, string> = TEACHER_ALIASES,
+): string {
+  const trimmed = teacher?.trim() ?? "";
+  if (!trimmed) {
+    return UNIDENTIFIED_TEACHER;
+  }
+  const key = normalizeTeacherKey(trimmed);
+  if (!key || key === "unidentified" || key === "not recorded") {
+    return UNIDENTIFIED_TEACHER;
+  }
+  const normalizedAliases = new Map<string, string>();
+  for (const [alias, canonical] of Object.entries(aliases)) {
+    normalizedAliases.set(normalizeTeacherKey(alias), canonical.trim());
+  }
+  return normalizedAliases.get(key) ?? trimmed;
+}
+
+/**
+ * Derives subjects with unique {department, semester} offerings from papers.
+ * Shared courses across departments/semesters merge under one Subject entry
+ * (keyed by normalized course code when recorded, otherwise courseSlug).
+ */
+export function deriveSubjects(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): Subject[] {
+  const byKey = new Map<
+    string,
+    {
+      slug: string;
+      name: string;
+      courseCode: string | null;
+      normalizedCourseCode: string | null;
+      aliases: Set<string>;
+      offerings: Map<string, SubjectOffering>;
+    }
+  >();
+
+  for (const paper of getVisiblePapers(papers)) {
+    const key = paper.normalizedCourseCode
+      ? `code:${paper.normalizedCourseCode}`
+      : `slug:${paper.courseSlug}`;
+    const semesterLabel = formatSemester(paper.semester);
+    const offeringKey = `${paper.department}::${semesterLabel}`;
+
+    const existing = byKey.get(key);
+    if (existing) {
+      for (const alias of paper.courseAliases) {
+        existing.aliases.add(alias);
+      }
+      if (!existing.courseCode && paper.courseCode) {
+        existing.courseCode = paper.courseCode;
+        existing.normalizedCourseCode = paper.normalizedCourseCode;
+      }
+      if (!existing.offerings.has(offeringKey)) {
+        existing.offerings.set(offeringKey, {
+          department: paper.department,
+          semester: semesterLabel,
+        });
+      }
+    } else {
+      byKey.set(key, {
+        slug: paper.courseSlug,
+        name: paper.course,
+        courseCode: paper.courseCode,
+        normalizedCourseCode: paper.normalizedCourseCode,
+        aliases: new Set(paper.courseAliases),
+        offerings: new Map([
+          [offeringKey, { department: paper.department, semester: semesterLabel }],
+        ]),
+      });
+    }
+  }
+
+  return Array.from(byKey.values())
+    .map((entry) => ({
+      slug: entry.slug,
+      name: entry.name,
+      courseCode: entry.courseCode,
+      normalizedCourseCode: entry.normalizedCourseCode,
+      aliases: Array.from(entry.aliases),
+      offerings: Array.from(entry.offerings.values()).sort((a, b) => {
+        const byDept = a.department.localeCompare(b.department);
+        if (byDept !== 0) return byDept;
+        const semA = getSemesterByValue(a.semester)?.number ?? 99;
+        const semB = getSemesterByValue(b.semester)?.number ?? 99;
+        return semA !== semB ? semA - semB : a.semester.localeCompare(b.semester);
+      }),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export const SUBJECTS: Subject[] = deriveSubjects(SAMPLE_PAPERS);
+
 export function formatSection(section: string | null): string {
   return section && section.trim() ? section.trim() : "Not recorded";
 }
@@ -622,7 +768,9 @@ export function parseExamSegment(segment: string): ExamType | null {
 }
 
 export function getPapersForDepartment(departmentSlug: string): SamplePaper[] {
-  return SAMPLE_PAPERS.filter((paper) => paper.department === departmentSlug);
+  return getVisiblePapers(SAMPLE_PAPERS).filter(
+    (paper) => paper.department === departmentSlug,
+  );
 }
 
 export function countPapersForDepartment(departmentSlug: string): number {
@@ -776,7 +924,9 @@ export function groupCoursesBySemester(
 }
 
 export function getAllCourses(): CourseSummary[] {
-  const slugs = Array.from(new Set(SAMPLE_PAPERS.map((p) => p.department)));
+  const slugs = Array.from(
+    new Set(getVisiblePapers(SAMPLE_PAPERS).map((p) => p.department)),
+  );
   return slugs
     .flatMap((slug) => getCoursesForDepartment(slug))
     .sort((a, b) => a.course.localeCompare(b.course));
@@ -792,14 +942,16 @@ export function getCourseBySlug(
   if (!summary) {
     return undefined;
   }
-  const papers = SAMPLE_PAPERS.filter(
-    (p) => p.department === departmentSlug && p.courseSlug === summary.courseSlug,
-  ).sort((a, b) => {
-    if (b.year !== a.year) {
-      return b.year - a.year;
-    }
-    return a.examType.localeCompare(b.examType);
-  });
+  const papers = getVisiblePapers(SAMPLE_PAPERS)
+    .filter(
+      (p) => p.department === departmentSlug && p.courseSlug === summary.courseSlug,
+    )
+    .sort((a, b) => {
+      if (b.year !== a.year) {
+        return b.year - a.year;
+      }
+      return a.examType.localeCompare(b.examType);
+    });
   return { summary, papers };
 }
 
@@ -861,7 +1013,9 @@ export function getRelatedCoursesInDepartment(
 
 export function getAllSemesters(): string[] {
   return Array.from(
-    new Set(SAMPLE_PAPERS.map((paper) => formatSemester(paper.semester))),
+    new Set(
+      getVisiblePapers(SAMPLE_PAPERS).map((paper) => formatSemester(paper.semester)),
+    ),
   ).sort((a, b) => {
     if (a === UNKNOWN_SEMESTER_LABEL) return 1;
     if (b === UNKNOWN_SEMESTER_LABEL) return -1;
@@ -873,7 +1027,7 @@ export function getAllSemesters(): string[] {
 
 export function getAllRecordedTeachers(): string[] {
   const teachers = new Set<string>();
-  for (const paper of SAMPLE_PAPERS) {
+  for (const paper of getVisiblePapers(SAMPLE_PAPERS)) {
     if (paper.teacher && paper.teacher.trim()) {
       teachers.add(paper.teacher.trim());
     }
@@ -883,7 +1037,7 @@ export function getAllRecordedTeachers(): string[] {
 
 export function getAllRecordedSections(): string[] {
   const sections = new Set<string>();
-  for (const paper of SAMPLE_PAPERS) {
+  for (const paper of getVisiblePapers(SAMPLE_PAPERS)) {
     if (paper.section && paper.section.trim()) {
       sections.add(paper.section.trim());
     }
@@ -1006,13 +1160,15 @@ export function getTeacherSectionOptions(
 }
 
 export function getAllYears(): number[] {
-  return Array.from(new Set(SAMPLE_PAPERS.map((paper) => paper.year))).sort(
-    (a, b) => b - a,
-  );
+  return Array.from(
+    new Set(getVisiblePapers(SAMPLE_PAPERS).map((paper) => paper.year)),
+  ).sort((a, b) => b - a);
 }
 
 export function getAllStatuses(): PaperStatus[] {
-  return Array.from(new Set(SAMPLE_PAPERS.map((paper) => paper.status)));
+  return Array.from(
+    new Set(getVisiblePapers(SAMPLE_PAPERS).map((paper) => paper.status)),
+  );
 }
 
 export const SAMPLE_COURSES: string[] = Array.from(
@@ -1144,7 +1300,7 @@ export function findClosestMatches(rawQuery: string, limit = 5): ClosestMatch[] 
     }
   }
 
-  for (const paper of SAMPLE_PAPERS) {
+  for (const paper of getVisiblePapers(SAMPLE_PAPERS)) {
     const title = paper.title.toLowerCase();
     const matchedTopic = paper.topics.some(
       (topic) => topic.includes(query) || editDistance(query, topic) <= 2,

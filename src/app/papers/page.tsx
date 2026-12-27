@@ -4,16 +4,16 @@ import { SITE_NAME } from "@/lib/catalog";
 import PapersBrowser from "./papers-browser";
 
 export const metadata: Metadata = {
-  title: `Departments | ${SITE_NAME}`,
+  title: `Browse Papers | ${SITE_NAME}`,
   description:
-    "Browse Purana Parcha step by step: department, semester, subject, exam type, year, and teacher.",
+    "Browse Purana Parcha past paper listings by department, semester, subject, exam type, and year.",
   alternates: { canonical: "/papers" },
 };
 
 function BrowserFallback() {
   return (
     <div className="border border-rule bg-surface px-4 py-6 text-sm text-ink-muted">
-      Loading departments...
+      Loading papers...
     </div>
   );
 }
@@ -21,7 +21,7 @@ function BrowserFallback() {
 export default function PapersPage() {
   return (
     <Suspense fallback={<BrowserFallback />}>
-      <PapersBrowser />
+      <PapersBrowser showDepartmentDirectory />
     </Suspense>
   );
 }
