@@ -24,6 +24,7 @@ import {
   getSemesterSlug,
   getVisiblePapers,
   isWithdrawnPaper,
+  resolvePaperDetail,
 } from "@/lib/catalog";
 import { getCrossDepartmentSubjectUrl } from "@/lib/paper-routes";
 import PaperActions from "./paper-actions";
@@ -67,16 +68,15 @@ export default async function PaperDetailPage({
   params,
 }: PageProps<"/papers/[paper]">) {
   const { paper: rawParam } = await params;
-  const paper = getPaperByRouteParam(rawParam);
-  if (!paper) {
+  const lookup = resolvePaperDetail(rawParam);
+  if (lookup.status === "not-found") {
     notFound();
   }
-
-  const canonicalSegment = getPaperRouteSegment(paper);
-  const canonicalPath = getPaperPath(paper);
-  if (rawParam !== canonicalSegment) {
-    redirect(canonicalPath);
+  if (lookup.status === "redirect") {
+    redirect(lookup.canonicalPath);
   }
+
+  const { paper, canonicalPath } = lookup;
 
   const department = getDepartmentBySlug(paper.department);
   const departmentName = department?.name ?? paper.department;
@@ -86,7 +86,7 @@ export default async function PaperDetailPage({
   const semesterLabel = formatSemester(paper.semester);
   const semesterSlug = getSemesterSlug(paper.semester);
 
-  if (isWithdrawnPaper(paper)) {
+  if (lookup.status === "withdrawn") {
     return (
       <article className="flex flex-col gap-6">
         <Breadcrumbs

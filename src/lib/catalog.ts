@@ -543,17 +543,55 @@ export function getPaperById(id: string): SamplePaper | undefined {
   return PAPER_BY_ID_MAP.get(id);
 }
 
-export function getPaperByRouteParam(param: string): SamplePaper | undefined {
+export function getPaperByRouteParam(
+  param: string,
+  papers?: readonly SamplePaper[],
+): SamplePaper | undefined {
   const trimmed = param.trim().toLowerCase();
   const idMatch = trimmed.match(/^(\d+)(?:-(.*))?$/);
+  if (!papers || papers === SAMPLE_PAPERS) {
+    if (idMatch) {
+      return PAPER_BY_ID_MAP.get(idMatch[1]);
+    }
+    const legacyResolved = LEGACY_PAPER_ID_MAP.get(trimmed);
+    if (legacyResolved) {
+      return PAPER_BY_ID_MAP.get(legacyResolved);
+    }
+    return undefined;
+  }
   if (idMatch) {
-    return PAPER_BY_ID_MAP.get(idMatch[1]);
+    return papers.find((paper) => paper.id === idMatch[1]);
   }
-  const legacyResolved = LEGACY_PAPER_ID_MAP.get(trimmed);
-  if (legacyResolved) {
-    return PAPER_BY_ID_MAP.get(legacyResolved);
+  return papers.find((paper) => paper.legacyId.toLowerCase() === trimmed);
+}
+
+export type PaperDetailLookup =
+  | { status: "not-found" }
+  | { status: "withdrawn"; paper: SamplePaper; canonicalPath: string }
+  | { status: "redirect"; paper: SamplePaper; canonicalPath: string }
+  | { status: "available"; paper: SamplePaper; canonicalPath: string };
+
+/**
+ * Resolves a paper detail route param into its availability state.
+ * Withdrawn records return "withdrawn" directly without redirecting to a slug URL.
+ */
+export function resolvePaperDetail(
+  rawParam: string,
+  papers?: readonly SamplePaper[],
+): PaperDetailLookup {
+  const paper = getPaperByRouteParam(rawParam, papers);
+  if (!paper) {
+    return { status: "not-found" };
   }
-  return undefined;
+  const canonicalSegment = getPaperRouteSegment(paper);
+  const canonicalPath = getPaperPath(paper);
+  if (isWithdrawnPaper(paper)) {
+    return { status: "withdrawn", paper, canonicalPath };
+  }
+  if (rawParam !== canonicalSegment) {
+    return { status: "redirect", paper, canonicalPath };
+  }
+  return { status: "available", paper, canonicalPath };
 }
 
 export function getPaperRouteSegment(paper: SamplePaper): string {

@@ -3,14 +3,13 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import CanonicalRedirect from "@/components/canonical-redirect";
 import { JsonLd, buildBreadcrumbJsonLd } from "@/components/json-ld";
-import PaperRow from "@/components/paper-row";
+import PapersLoadingSkeleton from "@/components/papers-loading-skeleton";
 import PapersBrowser from "@/app/papers/papers-browser";
 import {
   SITE_NAME,
   getDepartmentExamPath,
   getDepartmentExamYearPath,
   getDepartmentPath,
-  getPapersForDepartment,
 } from "@/lib/catalog";
 import {
   getDepartmentExamYearStaticParams,
@@ -69,10 +68,6 @@ export default async function DepartmentExamYearPage({
     );
   }
 
-  const yearPapers = getPapersForDepartment(department.slug)
-    .filter((paper) => paper.examType === examType && paper.year === numericYear)
-    .sort((a, b) => a.course.localeCompare(b.course));
-
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "Papers", path: "/papers" },
@@ -89,22 +84,9 @@ export default async function DepartmentExamYearPage({
       <JsonLd data={breadcrumbJsonLd} />
       <Suspense
         fallback={
-          <div className="flex flex-col gap-4">
-            <h1 className="text-2xl font-semibold text-ink">
-              {department.name} — {examType} {numericYear}
-            </h1>
-            {yearPapers.length > 0 ? (
-              <ul className="divide-y divide-rule border border-rule bg-surface">
-                {yearPapers.map((paper) => (
-                  <PaperRow key={paper.id} paper={paper} showExamAndYear />
-                ))}
-              </ul>
-            ) : (
-              <div className="border border-rule bg-surface px-4 py-6 text-sm text-ink-muted">
-                No {examType.toLowerCase()} listings for {numericYear}.
-              </div>
-            )}
-          </div>
+          <PapersLoadingSkeleton
+            heading={`${department.name} — ${examType} ${numericYear}`}
+          />
         }
       >
         <PapersBrowser

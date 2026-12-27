@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import CanonicalRedirect from "@/components/canonical-redirect";
 import { JsonLd, buildBreadcrumbJsonLd } from "@/components/json-ld";
-import PaperRow from "@/components/paper-row";
+import PapersLoadingSkeleton from "@/components/papers-loading-skeleton";
 import PapersBrowser from "@/app/papers/papers-browser";
 import {
   SITE_NAME,
@@ -86,18 +86,7 @@ export default async function CoursePage({
   return (
     <>
       <JsonLd data={breadcrumbJsonLd} />
-      <Suspense
-        fallback={
-          <div className="flex flex-col gap-4">
-            <h1 className="text-2xl font-semibold text-ink">{heading}</h1>
-            <ul className="divide-y divide-rule border border-rule bg-surface">
-              {found.papers.map((paper) => (
-                <PaperRow key={paper.id} paper={paper} showExamAndYear />
-              ))}
-            </ul>
-          </div>
-        }
-      >
+      <Suspense fallback={<PapersLoadingSkeleton heading={heading} />}>
         <PapersBrowser
           pathFilters={{
             department: relation.department.slug,

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "purana-parcha-tests-"));
+let exitCode = 1;
 
 try {
   const tscBin = path.join(repoRoot, "node_modules", "typescript", "bin", "tsc");
@@ -33,15 +34,17 @@ try {
   );
 
   if (compile.status !== 0) {
-    process.exit(compile.status ?? 1);
+    exitCode = compile.status ?? 1;
+  } else {
+    const testFile = path.join(outDir, "tests", "regression.test.js");
+    const run = spawnSync(process.execPath, ["--test", testFile], {
+      cwd: repoRoot,
+      stdio: "inherit",
+    });
+    exitCode = run.status ?? 1;
   }
-
-  const testFile = path.join(outDir, "tests", "regression.test.js");
-  const run = spawnSync(process.execPath, ["--test", testFile], {
-    cwd: repoRoot,
-    stdio: "inherit",
-  });
-  process.exit(run.status ?? 1);
 } finally {
   fs.rmSync(outDir, { recursive: true, force: true });
 }
+
+process.exitCode = exitCode;

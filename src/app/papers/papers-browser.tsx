@@ -34,9 +34,9 @@ import {
 } from "@/lib/filters";
 import {
   buildNormalizedPageUrl,
+  buildPatchedResultsUrl,
   buildResultsUrl,
   getCrossDepartmentSubjectUrl,
-  getDefaultSort,
   parseResultsRoute,
   toFilterSelection,
   validateSubjectParam,
@@ -131,24 +131,6 @@ function queryKeyToStateKey(
   key: InvalidQueryFilterKey,
 ): keyof PaperRouteState {
   return key === "dept" ? "department" : key;
-}
-
-function stateKeyToQueryKey(
-  key: keyof PaperRouteState,
-): InvalidQueryFilterKey | null {
-  if (key === "department") return "dept";
-  if (
-    key === "semester" ||
-    key === "subject" ||
-    key === "exam" ||
-    key === "year" ||
-    key === "teacher" ||
-    key === "section" ||
-    key === "q"
-  ) {
-    return key;
-  }
-  return null;
 }
 
 function formatInvalidFilterLabel(item: InvalidQueryFilter): string {
@@ -300,69 +282,12 @@ export default function PapersBrowser({
   );
 
   function replaceWithPatch(patch: Partial<PaperRouteState>) {
-    const nextState: PaperRouteState = {
-      ...state,
-      ...patch,
-      page: patch.page ?? 1,
-    };
-    const nextQ = nextState.q.trim();
-    if (!patch.sort) {
-      const prevDefault = getDefaultSort(state.q);
-      const nextDefault = getDefaultSort(nextQ);
-      if (state.sort === prevDefault) {
-        nextState.sort = nextDefault;
-      }
-    }
-
-    if (hasInvalidFilters) {
-      const patchedQueryKeys = new Set<InvalidQueryFilterKey>();
-      for (const rawKey of Object.keys(patch) as (keyof PaperRouteState)[]) {
-        const qKey = stateKeyToQueryKey(rawKey);
-        if (qKey) patchedQueryKeys.add(qKey);
-      }
-      const remainingInvalid = invalidQueryFilters.filter(
-        (item) => !patchedQueryKeys.has(item.key),
-      );
-      if (remainingInvalid.length > 0) {
-        const params = new URLSearchParams(searchParams.toString());
-        params.delete("page");
-        for (const rawKey of Object.keys(patch) as (keyof PaperRouteState)[]) {
-          if (rawKey === "page") continue;
-          if (rawKey === "sort") {
-            const nextSort = nextState.sort;
-            if (nextSort === getDefaultSort(nextQ)) {
-              params.delete("sort");
-            } else {
-              params.set("sort", nextSort);
-            }
-            continue;
-          }
-          const qKey = stateKeyToQueryKey(rawKey);
-          if (!qKey) continue;
-          params.delete(qKey);
-          if (qKey === "subject") {
-            params.delete("course");
-          }
-          const value = patch[rawKey];
-          if (value !== null && value !== undefined && String(value).trim() !== "") {
-            const encoded =
-              qKey === "exam"
-                ? String(value).toLowerCase()
-                : qKey === "semester"
-                  ? (getSemesterByValue(String(value))?.slug ?? String(value))
-                  : qKey === "teacher" && value === UNIDENTIFIED_TEACHER
-                    ? "none"
-                    : String(value);
-            params.set(qKey, encoded);
-          }
-        }
-        const qs = params.toString();
-        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-        return;
-      }
-    }
-
-    const targetUrl = buildResultsUrl(nextState, visiblePapers);
+    const targetUrl = buildPatchedResultsUrl(
+      parsed,
+      searchParams,
+      patch,
+      visiblePapers,
+    );
     router.replace(targetUrl, { scroll: false });
   }
 

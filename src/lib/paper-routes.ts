@@ -893,6 +893,107 @@ export function parseResultsRoute(
   };
 }
 
+function stateKeyToQueryKey(
+  key: keyof PaperRouteState,
+): InvalidQueryFilterKey | null {
+  if (key === "department") return "dept";
+  if (
+    key === "semester" ||
+    key === "subject" ||
+    key === "exam" ||
+    key === "year" ||
+    key === "teacher" ||
+    key === "section" ||
+    key === "q"
+  ) {
+    return key;
+  }
+  return null;
+}
+
+/**
+ * Rebuilds the canonical preferred results URL after applying a partial state
+ * patch. When other invalid/conflicting query parameters remain outstanding,
+ * rebuilds the pathname from the updated valid state and preserves those raw
+ * invalid query parameters verbatim.
+ */
+export function buildPatchedResultsUrl(
+  parsed: ParsedResultsRoute,
+  searchParams: URLSearchParams | { toString(): string },
+  patch: Partial<PaperRouteState>,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string {
+  const nextState: PaperRouteState = {
+    ...parsed.state,
+    ...patch,
+    page: patch.page ?? 1,
+  };
+  const nextQ = nextState.q.trim();
+  if (!patch.sort) {
+    const prevDefault = getDefaultSort(parsed.state.q);
+    const nextDefault = getDefaultSort(nextQ);
+    if (parsed.state.sort === prevDefault) {
+      nextState.sort = nextDefault;
+    }
+  }
+
+  if (parsed.invalidQueryFilters.length === 0) {
+    return buildResultsUrl(nextState, papers);
+  }
+
+  const patchedQueryKeys = new Set<InvalidQueryFilterKey>();
+  for (const rawKey of Object.keys(patch) as (keyof PaperRouteState)[]) {
+    const qKey = stateKeyToQueryKey(rawKey);
+    if (qKey) patchedQueryKeys.add(qKey);
+  }
+  const remainingInvalid = parsed.invalidQueryFilters.filter(
+    (item) => !patchedQueryKeys.has(item.key),
+  );
+  if (remainingInvalid.length === 0) {
+    return buildResultsUrl(nextState, papers);
+  }
+
+  // Strip still-invalid keys from the state before rebuilding the canonical URL.
+  const validNextState: PaperRouteState = { ...nextState };
+  for (const item of remainingInvalid) {
+    const stateKey: keyof PaperRouteState =
+      item.key === "dept" ? "department" : item.key;
+    if (stateKey === "q") {
+      validNextState.q = "";
+    } else if (stateKey === "year") {
+      validNextState.year = null;
+    } else if (stateKey === "exam") {
+      validNextState.exam = null;
+    } else {
+      validNextState[stateKey] = null;
+    }
+  }
+
+  const baseUrl = buildResultsUrl(validNextState, papers);
+  const qIndex = baseUrl.indexOf("?");
+  const nextPathname = qIndex === -1 ? baseUrl : baseUrl.slice(0, qIndex);
+  const nextParams = new URLSearchParams(
+    qIndex === -1 ? "" : baseUrl.slice(qIndex + 1),
+  );
+  const rawParams = new URLSearchParams(searchParams.toString());
+
+  for (const item of remainingInvalid) {
+    nextParams.delete(item.key);
+    for (const value of rawParams.getAll(item.key)) {
+      if (value.trim()) nextParams.append(item.key, value);
+    }
+    if (item.key === "subject") {
+      nextParams.delete("course");
+      for (const value of rawParams.getAll("course")) {
+        if (value.trim()) nextParams.append("course", value);
+      }
+    }
+  }
+
+  const qs = nextParams.toString();
+  return qs ? `${nextPathname}?${qs}` : nextPathname;
+}
+
 /** Convenience helper to convert PaperRouteState into FilterSelection. */
 export function toFilterSelection(state: PaperRouteState): FilterSelection {
   return {

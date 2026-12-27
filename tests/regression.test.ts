@@ -8,10 +8,12 @@ import {
   getCourseNames,
   getDidYouMeanSuggestions,
   getPaperByRouteParam,
+  getPaperRouteSegment,
   getVisiblePapers,
   getYearRangeLabel,
   isWithdrawnPaper,
   normalizeCourseCode,
+  resolvePaperDetail,
   slugify,
   type SamplePaper,
 } from "../src/lib/catalog";
@@ -30,7 +32,10 @@ import {
 } from "../src/lib/home-filter-store";
 import {
   buildNormalizedPageUrl,
+  buildPatchedResultsUrl,
   buildResultsUrl,
+  getCourseExamStaticParams,
+  getDepartmentExamYearStaticParams,
   parseResultsRoute,
   toFilterSelection,
   validateDeptCourseRelation,
@@ -415,11 +420,224 @@ describe("Withdrawn exclusions and empty visible archive", () => {
     );
   });
 
-  it("preserves safe withdrawn detail lookup for production catalog helpers", () => {
-    const existing = getPaperByRouteParam("1001");
-    assert.ok(existing);
-    assert.equal(isWithdrawnPaper(existing), false);
-    assert.equal(isWithdrawnPaper(withdrawnOnlyPaper), true);
+  it("returns unavailable withdrawn detail state across route lookup forms and excludes from static params", () => {
+    const withdrawnSegment = getPaperRouteSegment(withdrawnOnlyPaper);
+    const activeSegment = getPaperRouteSegment(activePaper);
+
+    // Lookup finds withdrawn record across bare ID, canonical slug, and legacy ID
+    for (const param of [
+      withdrawnOnlyPaper.id,
+      withdrawnSegment,
+      withdrawnOnlyPaper.legacyId,
+    ]) {
+      const found = getPaperByRouteParam(param, mixedFixture);
+      assert.ok(found, `Expected lookup to locate withdrawn fixture for "${param}"`);
+      assert.equal(found.id, withdrawnOnlyPaper.id);
+      assert.equal(isWithdrawnPaper(found), true);
+
+      // Detail resolution must return unavailable ("withdrawn") without redirecting to a withdrawn slug
+      const detail = resolvePaperDetail(param, mixedFixture);
+      assert.equal(detail.status, "withdrawn");
+      if (detail.status === "withdrawn") {
+        assert.equal(detail.paper.id, withdrawnOnlyPaper.id);
+      }
+    }
+
+    // Active paper still resolves normally (canonical available, bare/legacy redirect)
+    const activeCanonical = resolvePaperDetail(activeSegment, mixedFixture);
+    assert.equal(activeCanonical.status, "available");
+    const activeRedirect = resolvePaperDetail(activePaper.id, mixedFixture);
+    assert.equal(activeRedirect.status, "redirect");
+    if (activeRedirect.status === "redirect") {
+      assert.equal(activeRedirect.canonicalPath, `/papers/${activeSegment}`);
+    }
+    const activeLegacyRedirect = resolvePaperDetail(activePaper.legacyId, mixedFixture);
+    assert.equal(activeLegacyRedirect.status, "redirect");
+
+    // Missing ID returns not-found
+    assert.equal(resolvePaperDetail("99999", mixedFixture).status, "not-found");
+
+    // Static params and filtered listings exclude withdrawn-only entries
+    assert.deepEqual(getCourseExamStaticParams(mixedFixture), [
+      { dept: "software-engineering", course: activePaper.courseSlug, exam: "midterm" },
+    ]);
+    assert.deepEqual(getDepartmentExamYearStaticParams(mixedFixture), [
+      { dept: "software-engineering", exam: "midterm", year: "2025" },
+    ]);
+    assert.deepEqual(
+      filterPapers({}, mixedFixture).map((p) => p.id),
+      [activePaper.id],
+    );
+
+    // Production catalog default lookup continues to work
+    const prodDetail = resolvePaperDetail("1001");
+    assert.equal(prodDetail.status, "redirect");
+    const prodPaper = getPaperByRouteParam("1001");
+    assert.ok(prodPaper);
+    assert.equal(
+      resolvePaperDetail(getPaperRouteSegment(prodPaper)).status,
+      "available",
+    );
+  });
+});
+
+describe("Path-based filter removal during invalid-query recovery", () => {
+  it("rebuilds preferred pathname and preserves remaining invalid query params", () => {
+    const courseExamParams = new URLSearchParams("year=bad");
+    const courseExamParsed = parseResultsRoute(
+      {
+        department: "software-engineering",
+        subject: "data-structures",
+        exam: "Midterm",
+      },
+      courseExamParams,
+      SAMPLE_PAPERS,
+    );
+
+    assert.equal(
+      buildPatchedResultsUrl(
+        courseExamParsed,
+        courseExamParams,
+        { exam: null, page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/departments/software-engineering/courses/data-structures?year=bad",
+    );
+    assert.equal(
+      buildPatchedResultsUrl(
+        courseExamParsed,
+        courseExamParams,
+        { subject: null, page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/departments/software-engineering/midterm?year=bad",
+    );
+    assert.equal(
+      buildPatchedResultsUrl(
+        courseExamParsed,
+        courseExamParams,
+        { department: null, page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/papers?subject=data-structures&exam=midterm&year=bad",
+    );
+    assert.equal(
+      buildPatchedResultsUrl(
+        courseExamParsed,
+        courseExamParams,
+        { department: "computer-science", page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/departments/computer-science/midterm?subject=data-structures&year=bad",
+    );
+    // Clearing the invalid query param resumes clean canonical URL rebuilding
+    assert.equal(
+      buildPatchedResultsUrl(
+        courseExamParsed,
+        courseExamParams,
+        { year: null, page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/departments/software-engineering/courses/data-structures/midterm",
+    );
+
+    const examYearParams = new URLSearchParams("subject=nonexistent");
+    const examYearParsed = parseResultsRoute(
+      { department: "software-engineering", exam: "Midterm", year: 2025 },
+      examYearParams,
+      SAMPLE_PAPERS,
+    );
+    assert.equal(
+      buildPatchedResultsUrl(
+        examYearParsed,
+        examYearParams,
+        { year: null, page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/departments/software-engineering/midterm?subject=nonexistent",
+    );
+
+    const semesterParams = new URLSearchParams("exam=quiz");
+    const semesterParsed = parseResultsRoute(
+      { department: "software-engineering", semester: "Semester III" },
+      semesterParams,
+      SAMPLE_PAPERS,
+    );
+    assert.equal(
+      buildPatchedResultsUrl(
+        semesterParsed,
+        semesterParams,
+        { semester: null, page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/departments/software-engineering?exam=quiz",
+    );
+  });
+
+  it("preserves conflicting repeated params and alias conflicts without resurrecting ignored query filters", () => {
+    const conflictParams = new URLSearchParams("exam=midterm&exam=quiz");
+    const conflictParsed = parseResultsRoute(
+      { department: "software-engineering", subject: "data-structures" },
+      conflictParams,
+      SAMPLE_PAPERS,
+    );
+    assert.equal(
+      buildPatchedResultsUrl(
+        conflictParsed,
+        conflictParams,
+        { subject: null, page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/departments/software-engineering?exam=midterm&exam=quiz",
+    );
+
+    const aliasConflictParams = new URLSearchParams("subject=ds&course=os");
+    const aliasConflictParsed = parseResultsRoute(
+      { department: "software-engineering", exam: "Midterm", year: 2025 },
+      aliasConflictParams,
+      SAMPLE_PAPERS,
+    );
+    assert.equal(
+      buildPatchedResultsUrl(
+        aliasConflictParsed,
+        aliasConflictParams,
+        { year: null, page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/departments/software-engineering/midterm?subject=ds&course=os",
+    );
+
+    const overriddenDeptParams = new URLSearchParams("dept=cs&year=bad");
+    const overriddenDeptParsed = parseResultsRoute(
+      {
+        department: "software-engineering",
+        subject: "data-structures",
+        exam: "Midterm",
+      },
+      overriddenDeptParams,
+      SAMPLE_PAPERS,
+    );
+    assert.equal(
+      buildPatchedResultsUrl(
+        overriddenDeptParsed,
+        overriddenDeptParams,
+        { department: null, page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/papers?subject=data-structures&exam=midterm&year=bad",
+    );
+
+    const queryOnlyParams = new URLSearchParams("dept=se&exam=midterm&year=bad");
+    const queryOnlyParsed = parseResultsRoute({}, queryOnlyParams, SAMPLE_PAPERS);
+    assert.equal(
+      buildPatchedResultsUrl(
+        queryOnlyParsed,
+        queryOnlyParams,
+        { exam: null, page: 1 },
+        SAMPLE_PAPERS,
+      ),
+      "/departments/software-engineering?year=bad",
+    );
   });
 });
 
