@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useId, useMemo } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useId, useMemo } from "react";
 import Breadcrumbs, { type BreadcrumbItem } from "@/components/breadcrumbs";
 import {
   GUIDED_LIST_CLASS,
@@ -33,12 +33,15 @@ import {
   type FilterSelection,
 } from "@/lib/filters";
 import {
+  buildNormalizedPageUrl,
   buildResultsUrl,
   getCrossDepartmentSubjectUrl,
   getDefaultSort,
   parseResultsRoute,
   toFilterSelection,
   validateSubjectParam,
+  type InvalidQueryFilter,
+  type InvalidQueryFilterKey,
   type PaperRouteState,
   type PathFilterInput,
 } from "@/lib/paper-routes";
@@ -124,6 +127,37 @@ function countWithoutKey(
   return applyStateFilter(next, papers).matched.length;
 }
 
+function queryKeyToStateKey(
+  key: InvalidQueryFilterKey,
+): keyof PaperRouteState {
+  return key === "dept" ? "department" : key;
+}
+
+function stateKeyToQueryKey(
+  key: keyof PaperRouteState,
+): InvalidQueryFilterKey | null {
+  if (key === "department") return "dept";
+  if (
+    key === "semester" ||
+    key === "subject" ||
+    key === "exam" ||
+    key === "year" ||
+    key === "teacher" ||
+    key === "section" ||
+    key === "q"
+  ) {
+    return key;
+  }
+  return null;
+}
+
+function formatInvalidFilterLabel(item: InvalidQueryFilter): string {
+  if (item.reason === "conflict") {
+    return `Conflicting ${item.key}: ${item.values.map((v) => `"${v}"`).join(" vs ")}`;
+  }
+  return `Invalid ${item.key}: "${item.value}"`;
+}
+
 export default function PapersBrowser({
   pathFilters = {},
   pageSize = PAGE_SIZE,
@@ -132,6 +166,7 @@ export default function PapersBrowser({
   showSubjectLinks = false,
 }: PapersBrowserProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const baseId = useId();
   const deptSelectId = `${baseId}-dept`;
@@ -149,6 +184,11 @@ export default function PapersBrowser({
     [pathFilters, searchParams, visiblePapers],
   );
   const { state, invalidQueryFilters } = parsed;
+  const hasInvalidFilters = invalidQueryFilters.length > 0;
+  const invalidKeySet = useMemo(
+    () => new Set<InvalidQueryFilterKey>(invalidQueryFilters.map((i) => i.key)),
+    [invalidQueryFilters],
+  );
 
   const activeDepartment = state.department
     ? getDepartmentBySlug(state.department)
@@ -182,10 +222,12 @@ export default function PapersBrowser({
     [filterSelection, queryPool],
   );
 
-  const { matched, scores } = useMemo(
-    () => applyStateFilter(state, visiblePapers),
-    [state, visiblePapers],
-  );
+  const { matched, scores } = useMemo(() => {
+    if (hasInvalidFilters) {
+      return { matched: [] as SamplePaper[], scores: new Map<string, number>() };
+    }
+    return applyStateFilter(state, visiblePapers);
+  }, [hasInvalidFilters, state, visiblePapers]);
 
   const sortedItems = useMemo(
     () => sortPapers(matched, state.sort, state.q, scores),
@@ -198,8 +240,20 @@ export default function PapersBrowser({
   const startIndex = (safePage - 1) * pageSize;
   const pageItems = sortedItems.slice(startIndex, startIndex + pageSize);
 
+  const normalizedPageUrl = useMemo(
+    () => buildNormalizedPageUrl(pathname, searchParams, safePage),
+    [pathname, searchParams, safePage],
+  );
+
+  useEffect(() => {
+    if (normalizedPageUrl) {
+      router.replace(normalizedPageUrl, { scroll: false });
+    }
+  }, [normalizedPageUrl, router]);
+
   const hasAnyFilter = Boolean(
-    state.q ||
+    hasInvalidFilters ||
+      state.q ||
       state.department ||
       state.semester ||
       state.subject ||
@@ -259,8 +313,65 @@ export default function PapersBrowser({
         nextState.sort = nextDefault;
       }
     }
+
+    if (hasInvalidFilters) {
+      const patchedQueryKeys = new Set<InvalidQueryFilterKey>();
+      for (const rawKey of Object.keys(patch) as (keyof PaperRouteState)[]) {
+        const qKey = stateKeyToQueryKey(rawKey);
+        if (qKey) patchedQueryKeys.add(qKey);
+      }
+      const remainingInvalid = invalidQueryFilters.filter(
+        (item) => !patchedQueryKeys.has(item.key),
+      );
+      if (remainingInvalid.length > 0) {
+        const params = new URLSearchParams(searchParams.toString());
+        params.delete("page");
+        for (const rawKey of Object.keys(patch) as (keyof PaperRouteState)[]) {
+          if (rawKey === "page") continue;
+          if (rawKey === "sort") {
+            const nextSort = nextState.sort;
+            if (nextSort === getDefaultSort(nextQ)) {
+              params.delete("sort");
+            } else {
+              params.set("sort", nextSort);
+            }
+            continue;
+          }
+          const qKey = stateKeyToQueryKey(rawKey);
+          if (!qKey) continue;
+          params.delete(qKey);
+          if (qKey === "subject") {
+            params.delete("course");
+          }
+          const value = patch[rawKey];
+          if (value !== null && value !== undefined && String(value).trim() !== "") {
+            const encoded =
+              qKey === "exam"
+                ? String(value).toLowerCase()
+                : qKey === "semester"
+                  ? (getSemesterByValue(String(value))?.slug ?? String(value))
+                  : qKey === "teacher" && value === UNIDENTIFIED_TEACHER
+                    ? "none"
+                    : String(value);
+            params.set(qKey, encoded);
+          }
+        }
+        const qs = params.toString();
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+        return;
+      }
+    }
+
     const targetUrl = buildResultsUrl(nextState, visiblePapers);
     router.replace(targetUrl, { scroll: false });
+  }
+
+  function handleRemoveInvalidFilter(key: InvalidQueryFilterKey) {
+    const stateKey = queryKeyToStateKey(key);
+    replaceWithPatch({
+      [stateKey]: stateKey === "q" ? "" : null,
+      page: 1,
+    });
   }
 
   function handleClearAll() {
@@ -271,58 +382,58 @@ export default function PapersBrowser({
     return buildResultsUrl({ ...state, page: targetPage }, visiblePapers);
   }
 
-  // Active filter chips
+  // Active filter chips (skip keys already surfaced as invalid/conflicting to avoid duplicates)
   const chips: ChipItem[] = [];
-  if (state.department) {
+  if (state.department && !invalidKeySet.has("dept")) {
     chips.push({
       key: "department",
       label: `Department: ${departmentLabel}`,
       removeLabel: `Remove department filter ${departmentLabel}`,
     });
   }
-  if (state.semester) {
+  if (state.semester && !invalidKeySet.has("semester")) {
     chips.push({
       key: "semester",
       label: `Semester: ${semesterLabel}`,
       removeLabel: `Remove semester filter ${semesterLabel}`,
     });
   }
-  if (state.subject) {
+  if (state.subject && !invalidKeySet.has("subject")) {
     chips.push({
       key: "subject",
       label: `Subject: ${subjectLabel}`,
       removeLabel: `Remove subject filter ${subjectLabel}`,
     });
   }
-  if (state.exam) {
+  if (state.exam && !invalidKeySet.has("exam")) {
     chips.push({
       key: "exam",
       label: `Exam: ${state.exam}`,
       removeLabel: `Remove exam filter ${state.exam}`,
     });
   }
-  if (state.year !== null) {
+  if (state.year !== null && !invalidKeySet.has("year")) {
     chips.push({
       key: "year",
       label: `Year: ${state.year}`,
       removeLabel: `Remove year filter ${state.year}`,
     });
   }
-  if (state.teacher) {
+  if (state.teacher && !invalidKeySet.has("teacher")) {
     chips.push({
       key: "teacher",
       label: `Teacher: ${state.teacher}`,
       removeLabel: `Remove teacher filter ${state.teacher}`,
     });
   }
-  if (state.section) {
+  if (state.section && !invalidKeySet.has("section")) {
     chips.push({
       key: "section",
       label: `Section: ${state.section}`,
       removeLabel: `Remove section filter ${state.section}`,
     });
   }
-  if (state.q) {
+  if (state.q && !invalidKeySet.has("q")) {
     chips.push({
       key: "q",
       label: `Search: "${state.q}"`,
@@ -336,7 +447,7 @@ export default function PapersBrowser({
     label: string;
     count: number;
   }> = [];
-  if (total === 0) {
+  if (total === 0 && !hasInvalidFilters) {
     for (const chip of chips) {
       const recoveredCount = countWithoutKey(state, chip.key, visiblePapers);
       if (recoveredCount > 0) {
@@ -520,24 +631,40 @@ export default function PapersBrowser({
         )}
       </header>
 
-      {invalidQueryFilters.length > 0 && (
+      {hasInvalidFilters && (
         <div
-          role="status"
-          className="border border-rule-strong bg-highlight-soft px-4 py-3 text-xs leading-relaxed text-ink sm:text-sm"
+          role="alert"
+          className="flex flex-col gap-3 border border-rule-strong bg-highlight-soft px-4 py-3 text-xs leading-relaxed text-ink sm:text-sm"
         >
-          <span className="font-semibold">Unrecognized filter value:</span>{" "}
-          {invalidQueryFilters
-            .map((item) => `${item.key}="${item.value}"`)
-            .join(", ")}
-          . Adjust your filters below or{" "}
-          <button
-            type="button"
-            onClick={handleClearAll}
-            className="font-medium underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
-          >
-            clear all filters
-          </button>
-          .
+          <p>
+            <span className="font-semibold">
+              Invalid or conflicting filter:
+            </span>{" "}
+            {invalidQueryFilters.map(formatInvalidFilterLabel).join("; ")}. No
+            unrelated papers are shown.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {invalidQueryFilters.map((item) => (
+              <button
+                key={`banner-${item.key}`}
+                type="button"
+                onClick={() => handleRemoveInvalidFilter(item.key)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
+              >
+                <span>Remove {item.key} filter</span>
+                <span aria-hidden="true" className="text-ink-muted">
+                  &times;
+                </span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={handleClearAll}
+              className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-ink underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
+            >
+              Clear all filters
+            </button>
+          </div>
         </div>
       )}
 
@@ -793,8 +920,25 @@ export default function PapersBrowser({
         </div>
 
         {/* Active filter chips */}
-        {chips.length > 0 && (
+        {(chips.length > 0 || hasInvalidFilters) && (
           <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-3">
+            {invalidQueryFilters.map((item) => (
+              <button
+                key={`invalid-${item.key}`}
+                type="button"
+                aria-label={`Remove invalid or conflicting ${item.key} filter`}
+                onClick={() => handleRemoveInvalidFilter(item.key)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-rule-strong bg-highlight-soft px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-ink sm:min-h-7"
+              >
+                <span className="break-words">
+                  {formatInvalidFilterLabel(item)}
+                </span>
+                <span aria-hidden="true" className="text-ink-muted">
+                  &times;
+                </span>
+              </button>
+            ))}
+
             {chips.map((chip) => (
               <button
                 key={chip.key}
@@ -964,13 +1108,36 @@ export default function PapersBrowser({
           <div className="flex flex-col items-start gap-4 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5 sm:py-7">
             <div className="flex flex-col gap-1.5">
               <h2 className="text-base font-semibold text-ink">
-                No papers match these filters
+                {hasInvalidFilters
+                  ? "Filter needs attention"
+                  : "No papers match these filters"}
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-ink-secondary">
-                No sample or verified listings match your current selection. We
-                never substitute unrelated papers.
+                {hasInvalidFilters
+                  ? "One or more filter values in the URL are invalid or contradictory. Remove the flagged filter or clear all filters to browse matching papers. We never substitute unrelated papers."
+                  : "No sample or verified listings match your current selection. We never substitute unrelated papers."}
               </p>
             </div>
+
+            {hasInvalidFilters && (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs font-semibold text-ink">
+                  Remove the flagged filter:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {invalidQueryFilters.map((item) => (
+                    <button
+                      key={`empty-${item.key}`}
+                      type="button"
+                      onClick={() => handleRemoveInvalidFilter(item.key)}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                    >
+                      <span>Remove {formatInvalidFilterLabel(item)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {recoverySuggestions.length > 0 && (
               <div className="flex flex-col gap-2">

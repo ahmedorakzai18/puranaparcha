@@ -923,12 +923,41 @@ export function groupCoursesBySemester(
     }));
 }
 
-export function getAllCourses(): CourseSummary[] {
-  const slugs = Array.from(
-    new Set(getVisiblePapers(SAMPLE_PAPERS).map((p) => p.department)),
-  );
-  return slugs
-    .flatMap((slug) => getCoursesForDepartment(slug))
+export function getAllCourses(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): CourseSummary[] {
+  const visible = getVisiblePapers(papers);
+  const byDeptCourse = new Map<string, SamplePaper[]>();
+
+  for (const paper of visible) {
+    const key = `${paper.department}::${paper.courseSlug}`;
+    const existing = byDeptCourse.get(key);
+    if (existing) {
+      existing.push(paper);
+    } else {
+      byDeptCourse.set(key, [paper]);
+    }
+  }
+
+  return Array.from(byDeptCourse.values())
+    .map((items) => {
+      const first = items[0];
+      return {
+        courseSlug: first.courseSlug,
+        course: first.course,
+        courseCode: first.courseCode,
+        normalizedCourseCode: first.normalizedCourseCode,
+        courseAliases: first.courseAliases,
+        department: first.department,
+        count: items.length,
+        midtermCount: items.filter((p) => p.examType === "Midterm").length,
+        finalCount: items.filter((p) => p.examType === "Final").length,
+        years: Array.from(new Set(items.map((p) => p.year))).sort((a, b) => b - a),
+        semesters: Array.from(
+          new Set(items.map((p) => formatSemester(p.semester))),
+        ).sort(),
+      };
+    })
     .sort((a, b) => a.course.localeCompare(b.course));
 }
 
@@ -1011,11 +1040,11 @@ export function getRelatedCoursesInDepartment(
     .slice(0, limit);
 }
 
-export function getAllSemesters(): string[] {
+export function getAllSemesters(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string[] {
   return Array.from(
-    new Set(
-      getVisiblePapers(SAMPLE_PAPERS).map((paper) => formatSemester(paper.semester)),
-    ),
+    new Set(getVisiblePapers(papers).map((paper) => formatSemester(paper.semester))),
   ).sort((a, b) => {
     if (a === UNKNOWN_SEMESTER_LABEL) return 1;
     if (b === UNKNOWN_SEMESTER_LABEL) return -1;
@@ -1025,9 +1054,11 @@ export function getAllSemesters(): string[] {
   });
 }
 
-export function getAllRecordedTeachers(): string[] {
+export function getAllRecordedTeachers(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string[] {
   const teachers = new Set<string>();
-  for (const paper of getVisiblePapers(SAMPLE_PAPERS)) {
+  for (const paper of getVisiblePapers(papers)) {
     if (paper.teacher && paper.teacher.trim()) {
       teachers.add(paper.teacher.trim());
     }
@@ -1035,9 +1066,11 @@ export function getAllRecordedTeachers(): string[] {
   return Array.from(teachers).sort((a, b) => a.localeCompare(b));
 }
 
-export function getAllRecordedSections(): string[] {
+export function getAllRecordedSections(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string[] {
   const sections = new Set<string>();
-  for (const paper of getVisiblePapers(SAMPLE_PAPERS)) {
+  for (const paper of getVisiblePapers(papers)) {
     if (paper.section && paper.section.trim()) {
       sections.add(paper.section.trim());
     }
@@ -1159,29 +1192,49 @@ export function getTeacherSectionOptions(
   };
 }
 
-export function getAllYears(): number[] {
+export function getAllYears(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): number[] {
   return Array.from(
-    new Set(getVisiblePapers(SAMPLE_PAPERS).map((paper) => paper.year)),
+    new Set(getVisiblePapers(papers).map((paper) => paper.year)),
   ).sort((a, b) => b - a);
 }
 
-export function getAllStatuses(): PaperStatus[] {
+export function getAllStatuses(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): PaperStatus[] {
   return Array.from(
-    new Set(getVisiblePapers(SAMPLE_PAPERS).map((paper) => paper.status)),
+    new Set(getVisiblePapers(papers).map((paper) => paper.status)),
   );
 }
 
-export const SAMPLE_COURSES: string[] = Array.from(
-  new Set(SAMPLE_PAPERS.map((paper) => paper.course)),
-).sort((a, b) => a.localeCompare(b));
+/** Unique course names derived strictly from non-withdrawn papers. */
+export function getCourseNames(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string[] {
+  return Array.from(
+    new Set(getVisiblePapers(papers).map((paper) => paper.course)),
+  ).sort((a, b) => a.localeCompare(b));
+}
+
+/** Year span label derived strictly from non-withdrawn papers (handles empty archives). */
+export function getYearRangeLabel(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string {
+  const previewYears = getVisiblePapers(papers).map((paper) => paper.year);
+  if (previewYears.length === 0) {
+    return "No listings yet";
+  }
+  const minYear = Math.min(...previewYears);
+  const maxYear = Math.max(...previewYears);
+  return minYear === maxYear ? String(minYear) : `${minYear}–${maxYear}`;
+}
+
+export const SAMPLE_COURSES: string[] = getCourseNames(SAMPLE_PAPERS);
 
 export const PREVIEW_COURSE_COUNT = SAMPLE_COURSES.length;
 
-const previewYears = SAMPLE_PAPERS.map((paper) => paper.year);
-export const PREVIEW_YEAR_RANGE =
-  Math.min(...previewYears) === Math.max(...previewYears)
-    ? String(previewYears[0])
-    : `${Math.min(...previewYears)}–${Math.max(...previewYears)}`;
+export const PREVIEW_YEAR_RANGE = getYearRangeLabel(SAMPLE_PAPERS);
 
 /** Simple deterministic edit distance for "did you mean" and 404 suggestions. */
 export function editDistance(a: string, b: string): number {
@@ -1335,21 +1388,26 @@ export function findClosestMatches(rawQuery: string, limit = 5): ClosestMatch[] 
     .slice(0, limit);
 }
 
-/** Suggests spelling corrections for zero-result search queries. */
-export function getDidYouMeanSuggestions(rawQuery: string, limit = 4): string[] {
+/** Suggests spelling corrections for zero-result search queries using visible papers only. */
+export function getDidYouMeanSuggestions(
+  rawQuery: string,
+  limit = 4,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string[] {
   const query = rawQuery.trim().toLowerCase();
   if (!query || query.length < 2) {
     return [];
   }
 
+  const visiblePapers = getVisiblePapers(papers);
   const vocabulary = new Set<string>();
   for (const dept of DEPARTMENTS) {
     vocabulary.add(dept.name);
   }
-  for (const course of SAMPLE_COURSES) {
+  for (const course of getCourseNames(visiblePapers)) {
     vocabulary.add(course);
   }
-  for (const paper of SAMPLE_PAPERS) {
+  for (const paper of visiblePapers) {
     for (const topic of paper.topics) {
       vocabulary.add(topic);
     }

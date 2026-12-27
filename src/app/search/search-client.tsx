@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -18,6 +19,7 @@ import {
   getDepartmentPath,
   getDidYouMeanSuggestions,
 } from "@/lib/catalog";
+import { buildNormalizedPageUrl } from "@/lib/paper-routes";
 import {
   PAGE_SIZE,
   buildSearchHref,
@@ -38,9 +40,21 @@ function toggleListValue<T extends string | number>(list: T[], value: T): T[] {
 
 export default function SearchClient() {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const filters = parseSearchFilters(searchParams);
   const result = runSearch(filters);
+
+  const normalizedPageUrl = useMemo(
+    () => buildNormalizedPageUrl(pathname, searchParams, result.page),
+    [pathname, searchParams, result.page],
+  );
+
+  useEffect(() => {
+    if (normalizedPageUrl) {
+      router.replace(normalizedPageUrl, { scroll: false });
+    }
+  }, [normalizedPageUrl, router]);
 
   const [inputValue, setInputValue] = useState(filters.q);
   const [dropdownOpen, setDropdownOpen] = useState(false);

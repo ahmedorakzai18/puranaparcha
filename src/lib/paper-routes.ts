@@ -16,6 +16,7 @@ import {
   getSemesterSlug,
   getVisiblePapers,
   normalizeCourseCode,
+  normalizeTeacherKey,
   parseExamSegment,
   resolveCanonicalTeacher,
   type Department,
@@ -68,17 +69,36 @@ export type RawQueryParams =
   | { getAll(name: string): string[]; get(name: string): string | null }
   | Record<string, string | string[] | undefined>;
 
+export type InvalidQueryFilterKey =
+  | "dept"
+  | "semester"
+  | "subject"
+  | "exam"
+  | "year"
+  | "teacher"
+  | "section"
+  | "q";
+
 export type InvalidQueryFilter = {
-  key: "dept" | "semester" | "subject" | "exam" | "year";
+  key: InvalidQueryFilterKey;
+  /** Primary offending value (or comma-joined conflicting values for display). */
   value: string;
+  /** Whether the value was unrecognized ("invalid") or contradictory ("conflict"). */
+  reason: "invalid" | "conflict";
+  /** All non-empty raw values observed for this query parameter. */
+  values: string[];
 };
 
 export type ParsedResultsRoute = {
   state: PaperRouteState;
   /** Which filter keys were locked by the URL path (never overridden by query). */
   pathLockedKeys: Set<"department" | "semester" | "subject" | "exam" | "year">;
-  /** Query filter values that could not be matched to catalog values. */
+  /** Query filter values that were unrecognized or contradictory across repeats. */
   invalidQueryFilters: InvalidQueryFilter[];
+  /** True when the raw page query param was invalid, out-of-canonical-form, or repeated. */
+  pageNeedsNormalization: boolean;
+  /** True when repeated page params conflicted with each other (e.g. page=2&page=3). */
+  hasPageConflict: boolean;
 };
 
 const VALID_YEAR_RE = /^\d{4}$/;
@@ -109,6 +129,136 @@ function getFirstNonEmpty(params: RawQueryParams, key: string): string {
     if (trimmed) return trimmed;
   }
   return "";
+}
+
+type RepeatedResolution<T> =
+  | { kind: "empty" }
+  | { kind: "valid"; value: T }
+  | { kind: "invalid"; values: string[] }
+  | { kind: "conflict"; values: string[] };
+
+/**
+ * Resolves repeated query values after normalization.
+ * - Accepts equivalent duplicates (same canonical key after normalization).
+ * - Rejects unrecognized values as "invalid".
+ * - Rejects contradictory values or mixed valid+invalid repeats as "conflict".
+ */
+function resolveRepeatedParam<T>(
+  rawValues: string[],
+  normalize: (raw: string) => { value: T; key: string } | null | undefined,
+): RepeatedResolution<T> {
+  const nonEmpty: string[] = [];
+  for (const raw of rawValues) {
+    const trimmed = raw.trim();
+    if (trimmed) nonEmpty.push(trimmed);
+  }
+  if (nonEmpty.length === 0) {
+    return { kind: "empty" };
+  }
+
+  let hasInvalid = false;
+  const validByKey = new Map<string, T>();
+
+  for (const raw of nonEmpty) {
+    const normalized = normalize(raw);
+    if (!normalized) {
+      hasInvalid = true;
+      continue;
+    }
+    if (!validByKey.has(normalized.key)) {
+      validByKey.set(normalized.key, normalized.value);
+    }
+  }
+
+  if (hasInvalid && validByKey.size > 0) {
+    return { kind: "conflict", values: nonEmpty };
+  }
+  if (hasInvalid) {
+    return { kind: "invalid", values: nonEmpty };
+  }
+  if (validByKey.size > 1) {
+    return { kind: "conflict", values: nonEmpty };
+  }
+
+  return { kind: "valid", value: validByKey.values().next().value as T };
+}
+
+function resolvePageParam(rawValues: string[]): {
+  page: number;
+  needsNormalization: boolean;
+  hasConflict: boolean;
+} {
+  if (rawValues.length === 0) {
+    return { page: 1, needsNormalization: false, hasConflict: false };
+  }
+
+  const nonEmpty = rawValues.map((raw) => raw.trim()).filter(Boolean);
+  if (nonEmpty.length === 0) {
+    return { page: 1, needsNormalization: true, hasConflict: false };
+  }
+
+  const parsedPages = new Set<number>();
+  let hasInvalid = false;
+
+  for (const trimmed of nonEmpty) {
+    if (!/^\d+$/.test(trimmed)) {
+      hasInvalid = true;
+      continue;
+    }
+    const num = Number(trimmed);
+    if (!Number.isSafeInteger(num) || num < 1) {
+      hasInvalid = true;
+      continue;
+    }
+    parsedPages.add(num);
+  }
+
+  const hasConflict =
+    parsedPages.size > 1 || (hasInvalid && parsedPages.size > 0);
+  if (hasInvalid || parsedPages.size !== 1) {
+    return { page: 1, needsNormalization: true, hasConflict };
+  }
+
+  const page = parsedPages.values().next().value as number;
+  const needsNormalization =
+    rawValues.length > 1 || page === 1 || rawValues[0] !== String(page);
+  return { page, needsNormalization, hasConflict: false };
+}
+
+/**
+ * Returns the normalized pagination URL when raw `page` values disagree with the
+ * rendered `safePage` (or are non-canonical/repeated). Returns null when the URL
+ * already matches `safePage`, preventing redirect loops.
+ */
+export function buildNormalizedPageUrl(
+  pathname: string,
+  searchParams: URLSearchParams | { getAll(name: string): string[]; toString(): string },
+  safePage: number,
+): string | null {
+  const rawPageValues = searchParams.getAll("page");
+  if (rawPageValues.length === 0) {
+    return null;
+  }
+
+  const normalizedSafePage =
+    Number.isSafeInteger(safePage) && safePage >= 1 ? safePage : 1;
+  const alreadyCanonical =
+    normalizedSafePage > 1
+      ? rawPageValues.length === 1 &&
+        rawPageValues[0] === String(normalizedSafePage)
+      : false;
+  if (alreadyCanonical) {
+    return null;
+  }
+
+  const params = new URLSearchParams(searchParams.toString());
+  if (normalizedSafePage <= 1) {
+    params.delete("page");
+  } else {
+    params.set("page", String(normalizedSafePage));
+  }
+  const qs = params.toString();
+  return qs ? `${pathname}?${qs}` : pathname;
 }
 
 /** Validates a department slug, legacy slug, or unique exact department alias against DEPARTMENTS. */
@@ -346,13 +496,6 @@ function normalizeSort(raw: string, q: string): SearchSort {
   return getDefaultSort(q);
 }
 
-function normalizePage(raw: string): number {
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return 1;
-  const num = Number(trimmed);
-  return Number.isSafeInteger(num) && num >= 1 ? num : 1;
-}
-
 function encodeTeacherQuery(teacher: string): string {
   return teacher === UNIDENTIFIED_TEACHER ? "none" : teacher;
 }
@@ -531,7 +674,9 @@ export function buildResultsUrl(
 /**
  * Parses combined path + query parameters into normalized PaperRouteState.
  * Path parameters always win over contradictory query parameters.
- * Repeated query params resolve predictably to the first valid value.
+ * Equivalent repeated query params are accepted after normalization;
+ * contradictory or unrecognized values are surfaced in `invalidQueryFilters`
+ * and must never silently broaden results.
  * Accepts legacy query alias `course=` for `subject=`.
  */
 export function parseResultsRoute(
@@ -544,7 +689,31 @@ export function parseResultsRoute(
   >();
   const invalidQueryFilters: InvalidQueryFilter[] = [];
 
-  const q = getFirstNonEmpty(queryParams, "q");
+  function pushIssue(
+    key: InvalidQueryFilterKey,
+    reason: "invalid" | "conflict",
+    values: string[],
+  ) {
+    const uniqueValues = Array.from(new Set(values));
+    invalidQueryFilters.push({
+      key,
+      value: uniqueValues.join(", "),
+      reason,
+      values: uniqueValues,
+    });
+  }
+
+  // 0. Search query `q`
+  let q = "";
+  const qResolution = resolveRepeatedParam(
+    getAllQueryValues(queryParams, "q"),
+    (raw) => ({ value: raw, key: raw.toLowerCase() }),
+  );
+  if (qResolution.kind === "valid") {
+    q = qResolution.value;
+  } else if (qResolution.kind === "conflict") {
+    pushIssue("q", "conflict", qResolution.values);
+  }
 
   // 1. Department (path beats query)
   let department: string | null = null;
@@ -553,15 +722,20 @@ export function parseResultsRoute(
     department = matched?.slug ?? pathFilters.department.trim().toLowerCase();
     pathLockedKeys.add("department");
   } else {
-    const rawDept = getFirstNonEmpty(queryParams, "dept");
-    if (rawDept) {
-      const matched = validateDepartmentParam(rawDept);
-      if (matched) {
-        department = matched.slug;
-      } else {
-        department = rawDept.toLowerCase();
-        invalidQueryFilters.push({ key: "dept", value: rawDept });
-      }
+    const deptResolution = resolveRepeatedParam(
+      getAllQueryValues(queryParams, "dept"),
+      (raw) => {
+        const matched = validateDepartmentParam(raw);
+        return matched ? { value: matched.slug, key: matched.slug } : null;
+      },
+    );
+    if (deptResolution.kind === "valid") {
+      department = deptResolution.value;
+    } else if (deptResolution.kind === "invalid") {
+      department = deptResolution.values[0].toLowerCase();
+      pushIssue("dept", "invalid", deptResolution.values);
+    } else if (deptResolution.kind === "conflict") {
+      pushIssue("dept", "conflict", deptResolution.values);
     }
   }
 
@@ -572,15 +746,20 @@ export function parseResultsRoute(
     semester = matched?.label ?? pathFilters.semester.trim();
     pathLockedKeys.add("semester");
   } else {
-    const rawSemester = getFirstNonEmpty(queryParams, "semester");
-    if (rawSemester) {
-      const matched = validateSemesterParam(rawSemester);
-      if (matched) {
-        semester = matched.label;
-      } else {
-        semester = rawSemester;
-        invalidQueryFilters.push({ key: "semester", value: rawSemester });
-      }
+    const semResolution = resolveRepeatedParam(
+      getAllQueryValues(queryParams, "semester"),
+      (raw) => {
+        const matched = validateSemesterParam(raw);
+        return matched ? { value: matched.label, key: matched.slug } : null;
+      },
+    );
+    if (semResolution.kind === "valid") {
+      semester = semResolution.value;
+    } else if (semResolution.kind === "invalid") {
+      semester = semResolution.values[0];
+      pushIssue("semester", "invalid", semResolution.values);
+    } else if (semResolution.kind === "conflict") {
+      pushIssue("semester", "conflict", semResolution.values);
     }
   }
 
@@ -591,77 +770,108 @@ export function parseResultsRoute(
     subject = matched?.slug ?? pathFilters.subject.trim().toLowerCase();
     pathLockedKeys.add("subject");
   } else {
-    const rawSubject =
-      getFirstNonEmpty(queryParams, "subject") ||
-      getFirstNonEmpty(queryParams, "course");
-    if (rawSubject) {
-      const matched = validateSubjectParam(rawSubject, papers);
-      if (matched) {
-        subject = matched.slug;
-      } else {
-        subject = rawSubject.toLowerCase();
-        invalidQueryFilters.push({ key: "subject", value: rawSubject });
-      }
+    const rawSubjectValues = [
+      ...getAllQueryValues(queryParams, "subject"),
+      ...getAllQueryValues(queryParams, "course"),
+    ];
+    const subjResolution = resolveRepeatedParam(rawSubjectValues, (raw) => {
+      const matched = validateSubjectParam(raw, papers);
+      return matched ? { value: matched.slug, key: matched.slug } : null;
+    });
+    if (subjResolution.kind === "valid") {
+      subject = subjResolution.value;
+    } else if (subjResolution.kind === "invalid") {
+      subject = subjResolution.values[0].toLowerCase();
+      pushIssue("subject", "invalid", subjResolution.values);
+    } else if (subjResolution.kind === "conflict") {
+      pushIssue("subject", "conflict", subjResolution.values);
     }
   }
 
-  // 4. Exam (path beats query; first valid value if repeated)
+  // 4. Exam (path beats query; equivalent repeats accepted, contradictions rejected)
   let exam: ExamType | null = null;
   if (pathFilters.exam) {
     exam = pathFilters.exam;
     pathLockedKeys.add("exam");
   } else {
-    const rawExams = getAllQueryValues(queryParams, "exam");
-    let sawInvalid = false;
-    let firstRaw = "";
-    for (const raw of rawExams) {
-      const trimmed = raw.trim();
-      if (!trimmed) continue;
-      if (!firstRaw) firstRaw = trimmed;
-      const parsed = validateExamParam(trimmed);
-      if (parsed) {
-        exam = parsed;
-        break;
-      }
-      sawInvalid = true;
-    }
-    if (!exam && sawInvalid && firstRaw) {
-      invalidQueryFilters.push({ key: "exam", value: firstRaw });
+    const examResolution = resolveRepeatedParam(
+      getAllQueryValues(queryParams, "exam"),
+      (raw) => {
+        const parsed = validateExamParam(raw);
+        return parsed ? { value: parsed, key: parsed } : null;
+      },
+    );
+    if (examResolution.kind === "valid") {
+      exam = examResolution.value;
+    } else if (examResolution.kind === "invalid") {
+      pushIssue("exam", "invalid", examResolution.values);
+    } else if (examResolution.kind === "conflict") {
+      pushIssue("exam", "conflict", examResolution.values);
     }
   }
 
-  // 5. Year (path beats query; first valid 4-digit year if repeated)
+  // 5. Year (path beats query; equivalent repeats accepted, contradictions rejected)
   let year: number | null = null;
   if (typeof pathFilters.year === "number" && Number.isInteger(pathFilters.year)) {
     year = pathFilters.year;
     pathLockedKeys.add("year");
   } else {
-    const rawYears = getAllQueryValues(queryParams, "year");
-    let sawInvalid = false;
-    let firstRaw = "";
-    for (const raw of rawYears) {
-      const trimmed = raw.trim();
-      if (!trimmed) continue;
-      if (!firstRaw) firstRaw = trimmed;
-      const parsed = validateYearParam(trimmed);
-      if (parsed !== null) {
-        year = parsed;
-        break;
-      }
-      sawInvalid = true;
-    }
-    if (year === null && sawInvalid && firstRaw) {
-      invalidQueryFilters.push({ key: "year", value: firstRaw });
+    const yearResolution = resolveRepeatedParam(
+      getAllQueryValues(queryParams, "year"),
+      (raw) => {
+        const parsed = validateYearParam(raw);
+        return parsed !== null ? { value: parsed, key: String(parsed) } : null;
+      },
+    );
+    if (yearResolution.kind === "valid") {
+      year = yearResolution.value;
+    } else if (yearResolution.kind === "invalid") {
+      pushIssue("year", "invalid", yearResolution.values);
+    } else if (yearResolution.kind === "conflict") {
+      pushIssue("year", "conflict", yearResolution.values);
     }
   }
 
-  const rawTeacher = getFirstNonEmpty(queryParams, "teacher");
-  const teacher = rawTeacher ? decodeTeacherQuery(rawTeacher) : null;
+  // 6. Teacher (equivalent aliases/unidentified keys accepted, contradictions rejected)
+  let teacher: string | null = null;
+  const teacherResolution = resolveRepeatedParam(
+    getAllQueryValues(queryParams, "teacher"),
+    (raw) => {
+      const lower = raw.toLowerCase();
+      if (lower === "all") {
+        return { value: null as string | null, key: "__all__" };
+      }
+      const decoded = decodeTeacherQuery(raw);
+      if (!decoded) return null;
+      return {
+        value: decoded,
+        key:
+          decoded === UNIDENTIFIED_TEACHER
+            ? "__unidentified__"
+            : normalizeTeacherKey(decoded),
+      };
+    },
+  );
+  if (teacherResolution.kind === "valid") {
+    teacher = teacherResolution.value;
+  } else if (teacherResolution.kind === "conflict") {
+    pushIssue("teacher", "conflict", teacherResolution.values);
+  }
 
-  const section = getFirstNonEmpty(queryParams, "section") || null;
+  // 7. Section (trimmed exact duplicates accepted, contradictions rejected)
+  let section: string | null = null;
+  const sectionResolution = resolveRepeatedParam(
+    getAllQueryValues(queryParams, "section"),
+    (raw) => ({ value: raw, key: raw }),
+  );
+  if (sectionResolution.kind === "valid") {
+    section = sectionResolution.value;
+  } else if (sectionResolution.kind === "conflict") {
+    pushIssue("section", "conflict", sectionResolution.values);
+  }
 
   const sort = normalizeSort(getFirstNonEmpty(queryParams, "sort"), q);
-  const page = normalizePage(getFirstNonEmpty(queryParams, "page"));
+  const pageResolution = resolvePageParam(getAllQueryValues(queryParams, "page"));
 
   return {
     state: {
@@ -674,10 +884,12 @@ export function parseResultsRoute(
       section,
       q,
       sort,
-      page,
+      page: pageResolution.page,
     },
     pathLockedKeys,
     invalidQueryFilters,
+    pageNeedsNormalization: pageResolution.needsNormalization,
+    hasPageConflict: pageResolution.hasConflict,
   };
 }
 

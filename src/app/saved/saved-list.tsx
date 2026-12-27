@@ -10,6 +10,7 @@ import {
   getCoursePath,
   getDepartmentBySlug,
   getPaperPath,
+  getVisiblePapers,
 } from "@/lib/catalog";
 import { useSavedPaperIds } from "@/lib/saved-papers";
 
@@ -56,8 +57,9 @@ export default function SavedList() {
     );
   }
 
+  const visiblePapers = getVisiblePapers(SAMPLE_PAPERS);
   const savedPapers = savedIds
-    .map((id) => SAMPLE_PAPERS.find((paper) => paper.id === id))
+    .map((id) => visiblePapers.find((paper) => paper.id === id))
     .filter((paper) => paper !== undefined);
 
   const sortedPapers = [...savedPapers].sort((a, b) => {

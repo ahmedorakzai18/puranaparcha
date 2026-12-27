@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { track } from "./analytics";
-import { SAMPLE_PAPERS, resolvePaperId } from "./catalog";
+import { SAMPLE_PAPERS, getVisiblePapers, resolvePaperId } from "./catalog";
 
 export const SAVED_STORAGE_KEY = "purana-parcha-saved";
 export const SAVED_STORAGE_VERSION = 2;
@@ -12,7 +12,9 @@ type StoredSavedV2 = {
   ids: string[];
 };
 
-const VALID_PAPER_IDS = new Set(SAMPLE_PAPERS.map((paper) => paper.id));
+const VALID_PAPER_IDS = new Set(
+  getVisiblePapers(SAMPLE_PAPERS).map((paper) => paper.id),
+);
 const EMPTY_IDS: string[] = [];
 const listeners = new Set<() => void>();
 

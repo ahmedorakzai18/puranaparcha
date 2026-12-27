@@ -14,6 +14,7 @@ import {
   SAMPLE_PAPERS,
   SITE_NAME,
   SITE_TAGLINE,
+  getVisiblePapers,
 } from "@/lib/catalog";
 
 export const metadata: Metadata = {
@@ -22,6 +23,7 @@ export const metadata: Metadata = {
 };
 
 export default function AboutPage() {
+  const visiblePaperCount = getVisiblePapers(SAMPLE_PAPERS).length;
   return (
     <article className="flex flex-col gap-6">
       <InfoPageHeader
@@ -49,7 +51,7 @@ export default function AboutPage() {
             Current status: sample preview only
           </h2>
           <p>
-            The archive currently contains {SAMPLE_PAPERS.length} placeholder
+            The archive currently contains {visiblePaperCount} placeholder
             sample listings across {PREVIEW_COURSE_COUNT} courses in Software
             Engineering, {PREVIEW_SEMESTER} ({PREVIEW_YEAR_RANGE}). No real exam
             PDFs, scanned papers, sources, or solutions are attached yet. The

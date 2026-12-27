@@ -22,108 +22,11 @@ import {
   type FilterSelection,
 } from "@/lib/filters";
 import { buildResultsUrl } from "@/lib/paper-routes";
-
-const STORAGE_KEY = "purana-parcha-home-filters";
-
-const EMPTY_SELECTION: FilterSelection = {
-  department: null,
-  semester: null,
-  subject: null,
-  exam: null,
-  year: null,
-  teacher: null,
-};
-
-const listeners = new Set<() => void>();
-
-function notifyStorageListeners() {
-  for (const listener of listeners) {
-    listener();
-  }
-}
-
-function subscribeStorage(callback: () => void) {
-  listeners.add(callback);
-  return () => {
-    listeners.delete(callback);
-  };
-}
-
-function getStorageSnapshot(): string {
-  try {
-    return sessionStorage.getItem(STORAGE_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function getServerSnapshot(): string {
-  return "";
-}
-
-function parseStoredSelection(raw: string): FilterSelection {
-  if (!raw) return EMPTY_SELECTION;
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const exam =
-      parsed.exam === "Midterm" || parsed.exam === "Final" ? parsed.exam : null;
-    const year =
-      typeof parsed.year === "number" && Number.isInteger(parsed.year)
-        ? parsed.year
-        : null;
-    return {
-      department:
-        typeof parsed.department === "string" && parsed.department
-          ? parsed.department
-          : null,
-      semester:
-        typeof parsed.semester === "string" && parsed.semester
-          ? parsed.semester
-          : null,
-      subject:
-        typeof parsed.subject === "string" && parsed.subject
-          ? parsed.subject
-          : null,
-      exam,
-      year,
-      teacher:
-        typeof parsed.teacher === "string" && parsed.teacher
-          ? parsed.teacher
-          : null,
-    };
-  } catch {
-    return EMPTY_SELECTION;
-  }
-}
-
-function writeStoredSelection(selection: FilterSelection) {
-  try {
-    const hasAny =
-      Boolean(selection.department) ||
-      Boolean(selection.semester) ||
-      Boolean(selection.subject) ||
-      Boolean(selection.exam) ||
-      selection.year !== null ||
-      Boolean(selection.teacher);
-    if (!hasAny) {
-      sessionStorage.removeItem(STORAGE_KEY);
-    } else {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(selection));
-    }
-  } catch {
-    // Ignore storage errors (e.g. restricted browsing contexts).
-  }
-  notifyStorageListeners();
-}
-
-function clearStoredSelection() {
-  try {
-    sessionStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Ignore storage errors.
-  }
-  notifyStorageListeners();
-}
+import {
+  hasAnyHomeFilter,
+  homeFilterStore,
+  parseHomeFilterSelection,
+} from "@/lib/home-filter-store";
 
 function pruneIncompatible(
   next: FilterSelection,
@@ -169,12 +72,12 @@ export default function HomeFilterCard() {
   const teacherId = `${baseId}-teacher`;
 
   const storedRaw = useSyncExternalStore(
-    subscribeStorage,
-    getStorageSnapshot,
-    getServerSnapshot,
+    homeFilterStore.subscribe,
+    homeFilterStore.getSnapshot,
+    homeFilterStore.getServerSnapshot,
   );
   const selection = useMemo(
-    () => parseStoredSelection(storedRaw),
+    () => parseHomeFilterSelection(storedRaw),
     [storedRaw],
   );
 
@@ -190,13 +93,7 @@ export default function HomeFilterCard() {
   );
   const matchSummary = useMemo(() => getMatchSummary(selection), [selection]);
 
-  const hasActiveFilter =
-    Boolean(selection.department) ||
-    Boolean(selection.semester) ||
-    Boolean(selection.subject) ||
-    Boolean(selection.exam) ||
-    selection.year !== null ||
-    Boolean(selection.teacher);
+  const hasActiveFilter = hasAnyHomeFilter(selection);
 
   const availableNowDepts = useMemo(() => {
     return options.departments
@@ -261,7 +158,7 @@ export default function HomeFilterCard() {
   }, [options.teachers, selection.teacher]);
 
   function updateSelection(next: FilterSelection) {
-    writeStoredSelection(next);
+    homeFilterStore.write(next);
   }
 
   function handleDepartmentChange(value: string) {
@@ -388,7 +285,7 @@ export default function HomeFilterCard() {
     setSubjectInput(null);
     setIsSubjectOpen(false);
     setActiveSubjectIndex(-1);
-    clearStoredSelection();
+    homeFilterStore.clear();
   }
 
   function handleApply() {

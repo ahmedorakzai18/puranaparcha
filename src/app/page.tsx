@@ -12,9 +12,11 @@ import {
   countPapersForDepartment,
   getDepartmentBySlug,
   getDepartmentPath,
+  getVisiblePapers,
 } from "@/lib/catalog";
 
 export default function Home() {
+  const visiblePaperCount = getVisiblePapers(SAMPLE_PAPERS).length;
   const previewDepartmentName =
     getDepartmentBySlug(PREVIEW_DEPARTMENT_SLUG)?.name ??
     "Software Engineering";
@@ -90,7 +92,7 @@ export default function Home() {
                 </span>
               </div>
               <p className="text-xs leading-relaxed text-ink-secondary sm:text-sm">
-                {SAMPLE_PAPERS.length} sample listings across{" "}
+                {visiblePaperCount} sample listings across{" "}
                 {PREVIEW_COURSE_COUNT} courses ({PREVIEW_YEAR_RANGE}, Midterm
                 and Final). No PDF files, sources, or solutions are attached
                 yet.

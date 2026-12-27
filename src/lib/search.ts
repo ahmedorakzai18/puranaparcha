@@ -287,7 +287,9 @@ function compactText(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-function buildSearchVocabulary(): Set<string> {
+function buildSearchVocabulary(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): Set<string> {
   const words = new Set<string>();
 
   function addWords(text: string | null | undefined) {
@@ -310,7 +312,7 @@ function buildSearchVocabulary(): Set<string> {
   for (const exam of EXAM_TYPES) {
     addWords(exam);
   }
-  for (const paper of SAMPLE_PAPERS) {
+  for (const paper of getVisiblePapers(papers)) {
     addWords(paper.course);
     addWords(paper.title);
     addWords(paper.semester);
@@ -323,28 +325,32 @@ function buildSearchVocabulary(): Set<string> {
   return words;
 }
 
-const CATALOG_WORDS = buildSearchVocabulary();
+const CATALOG_WORDS = buildSearchVocabulary(SAMPLE_PAPERS);
 const CATALOG_WORD_LIST = Array.from(CATALOG_WORDS);
 
-function splitGluedWord(token: string): string | null {
+function splitGluedWord(token: string, vocab: Set<string>): string | null {
   if (token.length < 6) return null;
   for (let i = 3; i <= token.length - 3; i += 1) {
     const left = token.slice(0, i);
     const right = token.slice(i);
-    if (CATALOG_WORDS.has(left) && CATALOG_WORDS.has(right)) {
+    if (vocab.has(left) && vocab.has(right)) {
       return `${left} ${right}`;
     }
   }
   return null;
 }
 
-function correctSingleToken(token: string): string | null {
+function correctSingleToken(
+  token: string,
+  vocab: Set<string>,
+  wordList: string[],
+): string | null {
   const lower = token.toLowerCase();
-  if (lower.length < 3 || /^\d+$/.test(lower) || CATALOG_WORDS.has(lower)) {
+  if (lower.length < 3 || /^\d+$/.test(lower) || vocab.has(lower)) {
     return null;
   }
 
-  const split = splitGluedWord(lower);
+  const split = splitGluedWord(lower, vocab);
   if (split) {
     return split;
   }
@@ -353,7 +359,7 @@ function correctSingleToken(token: string): string | null {
   let bestDist = Infinity;
   const maxAllowed = lower.length <= 4 ? 1 : lower.length <= 8 ? 2 : 3;
 
-  for (const candidate of CATALOG_WORD_LIST) {
+  for (const candidate of wordList) {
     if (candidate.length < 3) continue;
     if (Math.abs(candidate.length - lower.length) > maxAllowed) continue;
     const dist = editDistance(lower, candidate);
@@ -370,17 +376,22 @@ function correctSingleToken(token: string): string | null {
 }
 
 /**
- * Local spelling/normalization corrector derived strictly from catalog words.
+ * Local spelling/normalization corrector derived strictly from visible catalog words.
  * Returns null if no correction is needed or found.
  */
-export function suggestCorrectedQuery(rawQuery: string): string | null {
+export function suggestCorrectedQuery(
+  rawQuery: string,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string | null {
   const trimmed = rawQuery.trim();
   if (!trimmed) return null;
 
-  // Never rewrite exact paper IDs or exact recorded course codes
+  const visiblePapers = getVisiblePapers(papers);
+
+  // Never rewrite exact visible paper IDs or exact recorded course codes
   const normalizedCode = normalizeCourseCode(trimmed);
   if (
-    SAMPLE_PAPERS.some(
+    visiblePapers.some(
       (paper) =>
         paper.id === trimmed ||
         paper.legacyId.toLowerCase() === trimmed.toLowerCase() ||
@@ -391,12 +402,17 @@ export function suggestCorrectedQuery(rawQuery: string): string | null {
     return null;
   }
 
+  const vocab =
+    papers === SAMPLE_PAPERS ? CATALOG_WORDS : buildSearchVocabulary(visiblePapers);
+  const wordList =
+    papers === SAMPLE_PAPERS ? CATALOG_WORD_LIST : Array.from(vocab);
+
   const tokens = trimmed.split(/\s+/).filter(Boolean);
   let changed = false;
 
   const corrected = tokens.map((token) => {
     const clean = token.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const fixed = correctSingleToken(clean);
+    const fixed = correctSingleToken(clean, vocab, wordList);
     if (fixed) {
       changed = true;
       return fixed;
@@ -655,8 +671,11 @@ function matchesFacetFilters(
   return true;
 }
 
-export function runSearch(filters: SearchFilters): SearchResult {
-  const visiblePapers = getVisiblePapers(SAMPLE_PAPERS);
+export function runSearch(
+  filters: SearchFilters,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): SearchResult {
+  const visiblePapers = getVisiblePapers(papers);
   let effectiveQuery = filters.q;
   let appliedCorrection: string | null = null;
 
@@ -666,7 +685,7 @@ export function runSearch(filters: SearchFilters): SearchResult {
 
   // If exact query returned 0 matches, try spelling-tolerant correction WITHOUT mutating filters.q
   if (matched.length === 0 && filters.q) {
-    const corrected = suggestCorrectedQuery(filters.q);
+    const corrected = suggestCorrectedQuery(filters.q, visiblePapers);
     if (corrected) {
       const correctedFilters: SearchFilters = { ...filters, q: corrected };
       const correctedMatches = visiblePapers.filter((paper) =>
@@ -751,8 +770,8 @@ export function runSearch(filters: SearchFilters): SearchResult {
     matchesFacetFilters(p, effectiveFilters, "status"),
   );
 
-  const recordedTeachers = getAllRecordedTeachers();
-  const recordedSections = getAllRecordedSections();
+  const recordedTeachers = getAllRecordedTeachers(visiblePapers);
+  const recordedSections = getAllRecordedSections(visiblePapers);
 
   const facets: SearchFacets = {
     department: DEPARTMENTS.map((dept) => ({
@@ -767,13 +786,13 @@ export function runSearch(filters: SearchFilters): SearchResult {
       count: examPool.filter((p) => p.examType === exam).length,
       active: filters.exam.includes(exam),
     })),
-    year: getAllYears().map((year) => ({
+    year: getAllYears(visiblePapers).map((year) => ({
       value: String(year),
       label: String(year),
       count: yearPool.filter((p) => p.year === year).length,
       active: filters.year.includes(year),
     })),
-    semester: getAllSemesters().map((semester) => ({
+    semester: getAllSemesters(visiblePapers).map((semester) => ({
       value: semester,
       label: semester,
       count: semesterPool.filter((p) => formatSemester(p.semester) === semester)
@@ -792,7 +811,7 @@ export function runSearch(filters: SearchFilters): SearchResult {
       count: sectionPool.filter((p) => p.section === section).length,
       active: filters.section.includes(section),
     })),
-    status: getAllStatuses().map((status) => ({
+    status: getAllStatuses(visiblePapers).map((status) => ({
       value: status,
       label: status,
       count: statusPool.filter((p) => p.status === status).length,
@@ -867,7 +886,11 @@ export function runSearch(filters: SearchFilters): SearchResult {
  */
 export function getAutocompleteSuggestions(
   rawQuery: string,
-  options?: { idPrefix?: string; maxPapers?: number },
+  options?: {
+    idPrefix?: string;
+    maxPapers?: number;
+    papers?: readonly SamplePaper[];
+  },
 ): {
   groups: AutocompleteGroup[];
   flatItems: AutocompleteItem[];
@@ -876,6 +899,10 @@ export function getAutocompleteSuggestions(
 } {
   const idPrefix = options?.idPrefix ?? "ac";
   const maxPapers = options?.maxPapers ?? 6;
+  const visiblePapers = getVisiblePapers(options?.papers ?? SAMPLE_PAPERS);
+  const allCourses = getAllCourses(visiblePapers);
+  const countDept = (slug: string) =>
+    visiblePapers.filter((p) => p.department === slug).length;
   const trimmed = rawQuery.trim();
 
   if (!trimmed) {
@@ -885,7 +912,8 @@ export function getAutocompleteSuggestions(
         (item) => item.name.toLowerCase() === name.toLowerCase(),
       );
       if (dept) {
-        const count = countPapersForDepartment(dept.slug);
+        const count =
+          options?.papers ? countDept(dept.slug) : countPapersForDepartment(dept.slug);
         quickItems.push({
           id: `${idPrefix}-quick-dept-${dept.slug}`,
           label: dept.name,
@@ -896,7 +924,7 @@ export function getAutocompleteSuggestions(
         });
         continue;
       }
-      const course = getAllCourses().find(
+      const course = allCourses.find(
         (item) => item.course.toLowerCase() === name.toLowerCase(),
       );
       if (course) {
@@ -934,7 +962,8 @@ export function getAutocompleteSuggestions(
         (compact.length >= 3 && compactText(text).includes(compact))
       );
     }).map((department) => {
-      const count = countPapersForDepartment(department.slug);
+      const count =
+        options?.papers ? countDept(department.slug) : countPapersForDepartment(department.slug);
       return {
         id: `${idPrefix}-dept-${department.slug}`,
         label: department.name,
@@ -954,7 +983,7 @@ export function getAutocompleteSuggestions(
         (compact.length >= 2 && compactText(text).includes(compact))
       );
     }).map((sem) => {
-      const count = getVisiblePapers(SAMPLE_PAPERS).filter(
+      const count = visiblePapers.filter(
         (paper) => formatSemester(paper.semester) === sem.label,
       ).length;
       return {
@@ -969,9 +998,9 @@ export function getAutocompleteSuggestions(
 
     const exams: AutocompleteItem[] = EXAM_TYPES.filter((exam) => {
       const examLower = exam.toLowerCase();
-      return examLower.includes(lower) || lower === "mid" && exam === "Midterm";
+      return examLower.includes(lower) || (lower === "mid" && exam === "Midterm");
     }).map((exam) => {
-      const count = getVisiblePapers(SAMPLE_PAPERS).filter((p) => p.examType === exam).length;
+      const count = visiblePapers.filter((p) => p.examType === exam).length;
       return {
         id: `${idPrefix}-exam-${exam.toLowerCase()}`,
         label: `${exam} papers`,
@@ -982,7 +1011,7 @@ export function getAutocompleteSuggestions(
       };
     });
 
-    const courses: AutocompleteItem[] = getAllCourses()
+    const courses: AutocompleteItem[] = allCourses
       .filter((course) => {
         const text = [
           course.course,
@@ -1008,7 +1037,7 @@ export function getAutocompleteSuggestions(
         searchQuery: course.course,
       }));
 
-    const matchingPapers = getVisiblePapers(SAMPLE_PAPERS).filter(
+    const matchingPapers = visiblePapers.filter(
       (paper) => scorePaperForQuery(paper, q).matched,
     );
     const papers: AutocompleteItem[] = matchingPapers
@@ -1041,7 +1070,7 @@ export function getAutocompleteSuggestions(
   let correctedQuery: string | null = null;
 
   if (matched.totalMatches === 0) {
-    const candidate = suggestCorrectedQuery(trimmed);
+    const candidate = suggestCorrectedQuery(trimmed, visiblePapers);
     if (candidate) {
       const retry = matchForQuery(candidate);
       if (retry.totalMatches > 0) {
