@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import Breadcrumbs from "@/components/breadcrumbs";
 import { JsonLd, buildBreadcrumbJsonLd } from "@/components/json-ld";
 import PaperRow from "@/components/paper-row";
+import { REAL_PAPERS, getPublicRealPapers } from "@/data/papers";
 import {
   SAMPLE_PAPERS,
   SITE_NAME,
@@ -17,22 +18,24 @@ import {
   getDepartmentExamPath,
   getDepartmentExamYearPath,
   getDepartmentPath,
-  getAttachmentState,
   getPaperByRouteParam,
   getPaperFileAvailabilityText,
   getPaperRouteSegment,
   getRelatedPapers,
   getSemesterPath,
   getSemesterSlug,
+  getValidatedPaperFileAccess,
   getVisiblePapers,
-  hasAttachedFile,
   resolvePaperDetail,
+  toPublicPaper,
+  type PublicPaper,
 } from "@/lib/catalog";
 import {
   appendQueryParams,
   getCrossDepartmentSubjectUrl,
   getDepartmentCourseExamUrl,
 } from "@/lib/paper-routes";
+import { isR2Configured } from "@/lib/r2-storage";
 import {
   buildDetailMetadataCopy,
   buildSocialMetadata,
@@ -92,7 +95,14 @@ export default async function PaperDetailPage({
   searchParams,
 }: PageProps<"/papers/[paper]">) {
   const { paper: rawParam } = await params;
-  const lookup = resolvePaperDetail(rawParam);
+  const fileDeliveryEnabled = isR2Configured();
+  const publicRealPapers = getPublicRealPapers(REAL_PAPERS, {
+    fileDeliveryEnabled,
+  });
+  const lookup =
+    publicRealPapers.length > 0
+      ? resolvePaperDetail(rawParam, [...SAMPLE_PAPERS, ...publicRealPapers])
+      : resolvePaperDetail(rawParam);
   if (lookup.status === "not-found") {
     notFound();
   }
@@ -100,7 +110,11 @@ export default async function PaperDetailPage({
     redirect(appendQueryParams(lookup.canonicalPath, await searchParams));
   }
 
-  const { paper, canonicalPath } = lookup;
+  const { canonicalPath } = lookup;
+  const paper: PublicPaper =
+    "fileAccess" in lookup.paper && lookup.paper.fileAccess
+      ? (lookup.paper as PublicPaper)
+      : toPublicPaper(lookup.paper, { fileDeliveryEnabled });
 
   const department = getDepartmentBySlug(paper.department);
   const departmentName = department?.name ?? paper.department;
@@ -159,8 +173,8 @@ export default async function PaperDetailPage({
   }
 
   const isSample = paper.status === "Sample";
-  const attachmentState = getAttachmentState(paper);
-  const fileAttached = hasAttachedFile(paper);
+  const fileAccessState = paper.fileAccess?.state ?? "unavailable";
+  const fileAvailable = getValidatedPaperFileAccess(paper) !== null;
   const fileAvailabilityText = getPaperFileAvailabilityText(paper);
 
   const visibleCatalog = getVisiblePapers(SAMPLE_PAPERS);
@@ -251,17 +265,7 @@ export default async function PaperDetailPage({
           </p>
         </div>
 
-        <PaperActions
-          paperId={paper.id}
-          paperTitle={paper.title}
-          paperStatus={paper.status}
-          hasFile={fileAttached}
-          departmentSlug={paper.department}
-          course={paper.course}
-          examType={paper.examType}
-          year={paper.year}
-          canonicalPath={canonicalPath}
-        />
+        <PaperActions paper={paper} />
       </header>
 
       {/* Details list */}
@@ -398,20 +402,20 @@ export default async function PaperDetailPage({
         className="flex flex-col items-start gap-3 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5"
       >
         <h2 id="preview-heading" className="text-base font-semibold text-ink">
-          {fileAttached ? "File availability" : "File preview unavailable"}
+          {fileAvailable ? "File availability" : "File preview unavailable"}
         </h2>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-secondary">
-          {fileAttached
-            ? "A file reference is recorded for this listing. Document verification, file viewer, and download delivery are not enabled in this build."
+          {fileAvailable
+            ? "This verified PDF is available to open or download using the buttons above. Links are temporary and expire after a few minutes."
             : isSample
               ? "No file or scan is attached to this sample listing yet. Real files will only appear after student submission and review."
-              : attachmentState === "pending"
+              : fileAccessState === "pending"
                 ? "A file for this listing is pending review and is not available yet."
-                : attachmentState === "unavailable"
+                : fileAccessState === "unavailable"
                   ? "No accessible file is available for this listing right now. You can request a copy or contribute a readable scan once uploads open."
                   : "This past paper record does not have a file attached yet. You can request a copy or contribute a readable scan once uploads open."}
         </p>
-        {!fileAttached && (
+        {!fileAvailable && (
           <div className="flex flex-wrap gap-2">
             <Link
               href="/contribute"

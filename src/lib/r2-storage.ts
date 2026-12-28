@@ -75,6 +75,7 @@ export type PaperFileRouteDeps = {
 
 const BASE_FILE_RESPONSE_HEADERS = {
   "Cache-Control": "private, no-store, max-age=0",
+  "X-Content-Type-Options": "nosniff",
   "X-Robots-Tag": "noindex, nofollow",
   "Referrer-Policy": "no-referrer",
 } as const;

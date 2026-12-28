@@ -426,8 +426,13 @@ export function hasAttachedFile(paper: SamplePaper | RealPaperRecord): boolean {
   return getAttachmentState(paper) === "available";
 }
 
+/**
+ * Public-safe projection of a Real paper's availability check that reads
+ * `fileAccess` first when present so UI text never contradicts live buttons.
+ * Falls back to `getAttachmentState()` for raw server-only records.
+ */
 export function getPaperFileAvailabilityText(
-  paper: SamplePaper | RealPaperRecord,
+  paper: SamplePaper | RealPaperRecord | PublicPaper,
 ): string {
   if (isWithdrawnPaper(paper)) {
     return "Unavailable (withdrawn)";
@@ -435,7 +440,22 @@ export function getPaperFileAvailabilityText(
   if (paper.status !== "Real") {
     return "No file attached yet (sample listing)";
   }
-  const state = getAttachmentState(paper);
+  if ("fileAccess" in paper && paper.fileAccess) {
+    const access = paper.fileAccess;
+    if (access.state === "available") {
+      return getValidatedPaperFileAccess(paper) !== null
+        ? "PDF available"
+        : "File unavailable";
+    }
+    if (access.state === "pending") {
+      return "File pending review";
+    }
+    if (access.state === "none") {
+      return "No file attached yet";
+    }
+    return "File unavailable";
+  }
+  const state = getAttachmentState(paper as SamplePaper | RealPaperRecord);
   if (state === "available") {
     return "File reference recorded";
   }
@@ -446,6 +466,66 @@ export function getPaperFileAvailabilityText(
     return "No file attached yet";
   }
   return "File unavailable";
+}
+
+/**
+ * Formats a PDF byte size for compact UI display (e.g. "240 KB", "1.4 MB").
+ * Returns null for missing, non-finite, or non-positive values.
+ */
+export function formatFileSizeBytes(
+  bytes: number | null | undefined,
+): string | null {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0) {
+    return null;
+  }
+  if (bytes < 1024) {
+    return `${Math.round(bytes)} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    const kb = Math.round(bytes / 1024);
+    if (kb >= 1024) {
+      return "1.0 MB";
+    }
+    return `${kb} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * Formats a verified page count (e.g. "1 page", "4 pages").
+ * Returns null for missing, non-integer, or non-positive values.
+ */
+export function formatPageCount(
+  pageCount: number | null | undefined,
+): string | null {
+  if (
+    typeof pageCount !== "number" ||
+    !Number.isInteger(pageCount) ||
+    pageCount <= 0
+  ) {
+    return null;
+  }
+  return `${pageCount} ${pageCount === 1 ? "page" : "pages"}`;
+}
+
+/**
+ * Builds the compact PDF metadata line (e.g. "PDF · 4 pages · 240 KB · Complete"),
+ * omitting null or invalid optional fields.
+ */
+export function formatPaperFileMeta(paper: {
+  pageCount?: number | null;
+  fileSizeBytes?: number | null;
+  completeness?: PaperCompleteness | null;
+}): string {
+  const parts: string[] = ["PDF"];
+  const pages = formatPageCount(paper.pageCount);
+  if (pages) parts.push(pages);
+  const size = formatFileSizeBytes(paper.fileSizeBytes);
+  if (size) parts.push(size);
+  if (paper.completeness === "Complete" || paper.completeness === "Partial") {
+    parts.push(paper.completeness);
+  }
+  return parts.join(" · ");
 }
 
 export type RelatedPaperGroup = "same-subject-exam" | "same-subject" | "other-department" | "same-semester";
@@ -698,15 +778,79 @@ export type PublicAttachment = {
 };
 
 /**
- * Planned public file-access contract for Step 5A.4 signed/proxied R2 routes.
- * Type-only contract for now: always populated as `unavailable` / `null` in
- * `toPublicPaper()` until the server route ships. No UI consumes this yet.
+ * Public file-access discriminated union for Step 5A.4 proxied R2 routes.
+ * - `available` requires both `viewUrl` and `downloadUrl` strings.
+ * - All other states (`none`, `pending`, `unavailable`) force both URLs to `null`.
  */
-export type PublicFileAccess = {
-  state: AttachmentState;
-  viewUrl: string | null;
-  downloadUrl: string | null;
+export type PaperFileAccess =
+  | {
+      state: "available";
+      viewUrl: string;
+      downloadUrl: string;
+    }
+  | {
+      state: "none" | "pending" | "unavailable";
+      viewUrl: null;
+      downloadUrl: null;
+    };
+
+/** Backward-compatible alias for `PaperFileAccess`. */
+export type PublicFileAccess = PaperFileAccess;
+
+export type ToPublicPaperOptions = {
+  /**
+   * Server-side flag (typically `isR2Configured()`). Defaults to `false` so
+   * public projections fail closed when omitted.
+   */
+  fileDeliveryEnabled?: boolean;
 };
+
+const PAPER_FILE_VIEW_URL_RE = /^\/api\/papers\/([1-9]\d{4,})\/file$/;
+const PAPER_FILE_DOWNLOAD_URL_RE =
+  /^\/api\/papers\/([1-9]\d{4,})\/file\?download=1$/;
+
+/**
+ * Validates that a rendered PDF link matches the exact same-origin file route
+ * format and references a valid Real paper ID (>= 10001).
+ */
+export function isSafePaperFileUrl(
+  url: unknown,
+  kind: "view" | "download",
+): url is string {
+  if (typeof url !== "string") return false;
+  const match = (
+    kind === "download" ? PAPER_FILE_DOWNLOAD_URL_RE : PAPER_FILE_VIEW_URL_RE
+  ).exec(url);
+  return match !== null && isValidRealPaperId(match[1]);
+}
+
+/**
+ * Returns validated `{ viewUrl, downloadUrl }` only when a Real paper has
+ * `fileAccess.state === "available"` and both URLs pass strict regex checks
+ * matching `paper.id`. Fails closed (`null`) for every other case.
+ */
+export function getValidatedPaperFileAccess(paper: {
+  id: string;
+  status: PaperStatus;
+  fileAccess?: PaperFileAccess;
+}): { viewUrl: string; downloadUrl: string } | null {
+  if (paper.status !== "Real") return null;
+  if (!isValidRealPaperId(paper.id)) return null;
+  const access = paper.fileAccess;
+  if (!access || access.state !== "available") return null;
+  if (
+    !isSafePaperFileUrl(access.viewUrl, "view") ||
+    !isSafePaperFileUrl(access.downloadUrl, "download")
+  ) {
+    return null;
+  }
+  const viewId = PAPER_FILE_VIEW_URL_RE.exec(access.viewUrl)?.[1];
+  const downloadId = PAPER_FILE_DOWNLOAD_URL_RE.exec(access.downloadUrl)?.[1];
+  if (!viewId || !downloadId || viewId !== paper.id || downloadId !== paper.id) {
+    return null;
+  }
+  return { viewUrl: access.viewUrl, downloadUrl: access.downloadUrl };
+}
 
 /**
  * Public-safe projection guaranteed to omit `withdrawnReason` and private R2
@@ -715,7 +859,7 @@ export type PublicFileAccess = {
  */
 export type PublicPaper = Omit<SamplePaper, "attachment"> & {
   attachment?: PublicAttachment;
-  fileAccess?: PublicFileAccess;
+  fileAccess?: PaperFileAccess;
 };
 
 /**
@@ -723,19 +867,40 @@ export type PublicPaper = Omit<SamplePaper, "attachment"> & {
  * - Never includes `withdrawnReason`
  * - Never includes private R2 `storageKey` or `storageKeyVerified`
  * - Never leaks internal provenance fields (`confidenceNotes`, `cleanedBy`, `verifiedBy`, etc.)
- * - Fails closed on public `attachment.state` (never marks "available" without a server R2 route)
- * - Populates `fileAccess` as unavailable/null until Step 5A.4 R2 route ships
+ * - `fileDeliveryEnabled` defaults strictly to `false`
+ * - Builds `/api/papers/{id}/file` URLs ONLY when `status === "Real"`,
+ *   `isValidRealPaperId(paper.id)`, `getAttachmentState(paper) === "available"`,
+ *   and `fileDeliveryEnabled === true`
+ * - Verified Real papers with `fileDeliveryEnabled !== true` fail closed to
+ *   `unavailable` with `null` URLs
  */
-export function toPublicPaper(paper: SamplePaper | RealPaperRecord): PublicPaper {
+export function toPublicPaper(
+  paper: SamplePaper | RealPaperRecord,
+  options?: ToPublicPaperOptions,
+): PublicPaper {
+  const fileDeliveryEnabled = options?.fileDeliveryEnabled === true;
   const derivedState = getAttachmentState(paper);
+  const canExposeFile =
+    fileDeliveryEnabled &&
+    paper.status === "Real" &&
+    isValidRealPaperId(paper.id) &&
+    derivedState === "available";
+
+  const publicFileAccess: PaperFileAccess = canExposeFile
+    ? {
+        state: "available",
+        viewUrl: `/api/papers/${paper.id}/file`,
+        downloadUrl: `/api/papers/${paper.id}/file?download=1`,
+      }
+    : {
+        state: derivedState === "available" ? "unavailable" : derivedState,
+        viewUrl: null,
+        downloadUrl: null,
+      };
+
   const publicAttachment: PublicAttachment = {
-    state: derivedState === "available" ? "unavailable" : derivedState,
+    state: publicFileAccess.state,
     reference: null,
-  };
-  const publicFileAccess: PublicFileAccess = {
-    state: "unavailable",
-    viewUrl: null,
-    downloadUrl: null,
   };
   const base: PublicPaper = {
     id: paper.id,

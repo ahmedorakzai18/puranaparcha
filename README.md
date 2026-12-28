@@ -64,6 +64,14 @@ npm run validate:catalog
   - Unknown `department` slugs, mismatched `REAL_PAPERS_BY_DEPARTMENT` bucket keys, malformed/non-canonical `courseSlug`, or `courseSlug` values mapped in catalog offerings (`SUBJECTS`) to a different department. (New courses not yet in `SAMPLE_PAPERS` remain allowed unless strict offering mode is requested.)
 - **Curator checklist:** Never include personal data (emails, phone numbers, roll numbers, or uploader contact details) in public free-text strings. Keep `withdrawnReason`, internal reviewer notes, and private R2 `storageKey` values strictly server-side.
 
+## Private R2 PDF delivery (Step 5A.4)
+
+PDF downloads and previews for verified `Real` papers are delivered through the server-only Route Handler `/api/papers/[id]/file` (redirecting `302` to a short-lived presigned Cloudflare R2 URL):
+
+- **Server-only environment variables:** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`. Never prefix any R2 variable with `NEXT_PUBLIC_`, and never commit real credentials.
+- **Fail-closed default:** When any R2 variable is missing or malformed, `isR2Configured()` returns `false`, `toPublicPaper()` emits `fileAccess.state = "unavailable"` with `null` URLs, detail pages render no PDF links, and `/api/papers/[id]/file` returns `503`.
+- **Rebuild & redeploy required:** Because Next.js may prerender `/papers/[paper]` detail pages under `cacheComponents: true`, adding, changing, or removing R2 environment variables requires a fresh build and redeploy so detail-page `fileAccess` state stays in sync with `/api/papers/[id]/file`.
+
 ## Roadmap
 
  Part 1: Setup & accounts

@@ -2,6 +2,7 @@ import {
   toPublicPaper,
   type PublicPaper,
   type RealPaperRecord,
+  type ToPublicPaperOptions,
 } from "../../lib/catalog";
 import { SOFTWARE_ENGINEERING_REAL_PAPERS } from "./software-engineering";
 
@@ -48,8 +49,9 @@ export function getRealPapersForDepartment(
  */
 export function getPublicRealPapers(
   records: readonly RealPaperRecord[] = REAL_PAPERS,
+  options?: ToPublicPaperOptions,
 ): PublicPaper[] {
-  return records.map(toPublicPaper);
+  return records.map((record) => toPublicPaper(record, options));
 }
 
 /**
@@ -58,6 +60,9 @@ export function getPublicRealPapers(
  */
 export function getVisiblePublicRealPapers(
   records: readonly RealPaperRecord[] = REAL_PAPERS,
+  options?: ToPublicPaperOptions,
 ): PublicPaper[] {
-  return getPublicRealPapers(records).filter((paper) => paper.status === "Real");
+  return getPublicRealPapers(records, options).filter(
+    (paper) => paper.status === "Real",
+  );
 }
