@@ -15,10 +15,10 @@ import {
 } from "@/lib/catalog";
 import { validateDeptCourseRelation } from "@/lib/paper-routes";
 import {
+  buildCourseMetadataDescription,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
-  isPublicationEnabled,
 } from "@/lib/seo-policy";
 
 export function generateStaticParams() {
@@ -51,13 +51,13 @@ export async function generateMetadata({
     };
   }
 
-  const queryParams = isPublicationEnabled(config) ? await searchParams : null;
+  const queryParams = await searchParams;
   const heading = formatCourseHeading(found.summary);
   const decision = getIndexingDecision(
     {
       routeType: "course",
-      department: relation.department.slug,
-      course: found.summary.courseSlug,
+      department: dept,
+      course,
       queryParams,
     },
     config,
@@ -65,7 +65,11 @@ export async function generateMetadata({
 
   return {
     title: `${heading} — ${relation.department.name} | ${SITE_NAME}`,
-    description: `${found.summary.count} sample past paper listings for ${heading} (${relation.department.name}): ${found.summary.midtermCount} Midterm, ${found.summary.finalCount} Final.`,
+    description: buildCourseMetadataDescription(
+      heading,
+      relation.department.name,
+      found.papers,
+    ),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,

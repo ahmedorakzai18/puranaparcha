@@ -2,26 +2,32 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SITE_NAME } from "@/lib/catalog";
 import {
+  buildPapersMetadataDescription,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
 } from "@/lib/seo-policy";
 import PapersBrowser from "./papers-browser";
 
-const papersDecision = getIndexingDecision(
-  { routeType: "papers" },
-  getServerSeoConfig(),
-);
+export async function generateMetadata({
+  searchParams,
+}: PageProps<"/papers">): Promise<Metadata> {
+  const config = getServerSeoConfig();
+  const queryParams = await searchParams;
+  const decision = getIndexingDecision(
+    { routeType: "papers", queryParams },
+    config,
+  );
 
-export const metadata: Metadata = {
-  title: `Browse Papers | ${SITE_NAME}`,
-  description:
-    "Browse Purana Parcha past paper listings by department, semester, subject, exam type, and year.",
-  alternates: papersDecision.canonicalPath
-    ? { canonical: papersDecision.canonicalPath }
-    : undefined,
-  robots: getRobotsMetadata(papersDecision),
-};
+  return {
+    title: `Browse Papers | ${SITE_NAME}`,
+    description: buildPapersMetadataDescription(config.papers),
+    alternates: decision.canonicalPath
+      ? { canonical: decision.canonicalPath }
+      : undefined,
+    robots: getRobotsMetadata(decision),
+  };
+}
 
 function BrowserFallback() {
   return (

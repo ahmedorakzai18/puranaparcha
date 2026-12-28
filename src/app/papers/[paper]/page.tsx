@@ -22,11 +22,14 @@ import {
   getSemesterPath,
   getSemesterSlug,
   getVisiblePapers,
-  isWithdrawnPaper,
   resolvePaperDetail,
 } from "@/lib/catalog";
-import { getCrossDepartmentSubjectUrl } from "@/lib/paper-routes";
 import {
+  appendQueryParams,
+  getCrossDepartmentSubjectUrl,
+} from "@/lib/paper-routes";
+import {
+  buildDetailMetadataCopy,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -57,30 +60,23 @@ export async function generateMetadata({
     { routeType: "detail", rawPaperParam: rawParam },
     config,
   );
-
-  if (isWithdrawnPaper(paper)) {
-    return {
-      title: `Listing withdrawn | ${SITE_NAME}`,
-      description: `This listing (#${paper.id}) has been withdrawn from the archive.`,
-      robots: getRobotsMetadata(decision),
-    };
-  }
-
   const department = getDepartmentBySlug(paper.department);
+  const copy = buildDetailMetadataCopy(paper, department?.name);
 
   return {
-    title: `${paper.title} (Sample #${paper.id}) | ${SITE_NAME}`,
-    description: `Sample placeholder listing #${paper.id} for ${paper.course} ${paper.examType} ${paper.year}${department ? ` (${department.name})` : ""}. No PDF file attached yet.`,
+    title: copy.title,
+    description: copy.description,
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,
-    // Detail listings (sample and Real) remain noindex under Step 4A.
+    // Detail listings (sample, Real, and withdrawn) remain noindex under Step 4A.
     robots: getRobotsMetadata(decision),
   };
 }
 
 export default async function PaperDetailPage({
   params,
+  searchParams,
 }: PageProps<"/papers/[paper]">) {
   const { paper: rawParam } = await params;
   const lookup = resolvePaperDetail(rawParam);
@@ -88,7 +84,7 @@ export default async function PaperDetailPage({
     notFound();
   }
   if (lookup.status === "redirect") {
-    redirect(lookup.canonicalPath);
+    redirect(appendQueryParams(lookup.canonicalPath, await searchParams));
   }
 
   const { paper, canonicalPath } = lookup;

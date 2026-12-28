@@ -2,20 +2,22 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SITE_NAME } from "@/lib/catalog";
 import {
+  buildSearchMetadataDescription,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
 } from "@/lib/seo-policy";
 import SearchClient from "./search-client";
 
+const searchSeoConfig = getServerSeoConfig();
 const searchDecision = getIndexingDecision(
   { routeType: "search" },
-  getServerSeoConfig(),
+  searchSeoConfig,
 );
 
 export const metadata: Metadata = {
   title: `Search Archive | ${SITE_NAME}`,
-  description: `Search ${SITE_NAME} departments, courses, and sample past paper listings with filters and sorting.`,
+  description: buildSearchMetadataDescription(searchSeoConfig.papers),
   alternates: searchDecision.canonicalPath
     ? { canonical: searchDecision.canonicalPath }
     : undefined,

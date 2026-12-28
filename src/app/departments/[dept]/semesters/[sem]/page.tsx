@@ -18,6 +18,7 @@ import {
   validateSemesterSlugParam,
 } from "@/lib/paper-routes";
 import {
+  buildSemesterMetadataDescription,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -35,6 +36,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: PageProps<"/departments/[dept]/semesters/[sem]">): Promise<Metadata> {
   const config = getServerSeoConfig();
   const { dept, sem } = await params;
@@ -48,19 +50,28 @@ export async function generateMetadata({
     };
   }
 
+  const queryParams = await searchParams;
   const papers = getPapersForDepartmentAndSemester(
     department.slug,
     semester.label,
   );
-  const path = getSemesterPath(department.slug, semester.slug);
-  const decision = getIndexingDecision({ routeType: "semester", path }, config);
+  const decision = getIndexingDecision(
+    {
+      routeType: "semester",
+      department: dept,
+      semester: sem,
+      queryParams,
+    },
+    config,
+  );
 
   return {
     title: `${department.name} — ${semester.label} | ${SITE_NAME}`,
-    description:
-      papers.length > 0
-        ? `Browse ${papers.length} sample listings for ${department.name}, ${semester.label}.`
-        : `No past papers listed yet for ${department.name}, ${semester.label}. Request a paper on ${SITE_NAME}.`,
+    description: buildSemesterMetadataDescription(
+      department.name,
+      semester.label,
+      papers,
+    ),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,

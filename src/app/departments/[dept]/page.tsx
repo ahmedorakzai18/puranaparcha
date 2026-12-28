@@ -8,16 +8,15 @@ import PapersBrowser from "@/app/papers/papers-browser";
 import {
   DEPARTMENTS,
   SITE_NAME,
-  computeCoverageCounts,
   getDepartmentPath,
   getPapersForDepartment,
 } from "@/lib/catalog";
 import { validateDepartmentParam } from "@/lib/paper-routes";
 import {
+  buildDepartmentMetadataDescription,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
-  isPublicationEnabled,
 } from "@/lib/seo-policy";
 
 export function generateStaticParams() {
@@ -39,13 +38,12 @@ export async function generateMetadata({
     };
   }
 
-  const queryParams = isPublicationEnabled(config) ? await searchParams : null;
+  const queryParams = await searchParams;
   const papers = getPapersForDepartment(department.slug);
-  const coverage = computeCoverageCounts(papers);
   const decision = getIndexingDecision(
     {
       routeType: "department",
-      department: department.slug,
+      department: dept,
       queryParams,
     },
     config,
@@ -53,10 +51,7 @@ export async function generateMetadata({
 
   return {
     title: `${department.name} Past Papers | ${SITE_NAME}`,
-    description:
-      coverage.total > 0
-        ? `Browse ${coverage.total} sample listings across ${coverage.courses} courses for ${department.name}.`
-        : `${department.name} past papers on ${SITE_NAME}. No papers recorded yet.`,
+    description: buildDepartmentMetadataDescription(department.name, papers),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,

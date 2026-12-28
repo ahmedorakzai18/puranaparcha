@@ -10,6 +10,7 @@ import {
   getDepartmentExamPath,
   getDepartmentExamYearPath,
   getDepartmentPath,
+  getPapersForDepartment,
 } from "@/lib/catalog";
 import {
   getDepartmentExamYearStaticParams,
@@ -18,6 +19,7 @@ import {
   validateYearParam,
 } from "@/lib/paper-routes";
 import {
+  buildDeptExamYearMetadataDescription,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -29,6 +31,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: PageProps<"/departments/[dept]/[exam]/[year]">): Promise<Metadata> {
   const config = getServerSeoConfig();
   const { dept, exam, year } = await params;
@@ -43,15 +46,30 @@ export async function generateMetadata({
     };
   }
 
-  const path = getDepartmentExamYearPath(department.slug, examType, numericYear);
+  const queryParams = await searchParams;
+  const matchingPapers = getPapersForDepartment(department.slug).filter(
+    (p) => p.examType === examType && p.year === numericYear,
+  );
   const decision = getIndexingDecision(
-    { routeType: "dept-exam-year", path },
+    {
+      routeType: "dept-exam-year",
+      department: dept,
+      exam: examType,
+      rawExamSegment: exam,
+      year,
+      queryParams,
+    },
     config,
   );
 
   return {
     title: `${department.name} ${examType} ${numericYear} | ${SITE_NAME}`,
-    description: `${examType} ${numericYear} sample listings for ${department.name} on ${SITE_NAME}.`,
+    description: buildDeptExamYearMetadataDescription(
+      department.name,
+      examType,
+      numericYear,
+      matchingPapers,
+    ),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,
@@ -76,7 +94,11 @@ export default async function DepartmentExamYearPage({
     examType,
     numericYear,
   );
-  if (dept !== department.slug || exam !== examType.toLowerCase()) {
+  if (
+    dept !== department.slug ||
+    exam !== examType.toLowerCase() ||
+    year !== String(numericYear)
+  ) {
     return (
       <Suspense fallback={null}>
         <CanonicalRedirect to={canonicalPath} />

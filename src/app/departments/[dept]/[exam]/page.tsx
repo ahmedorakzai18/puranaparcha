@@ -18,6 +18,7 @@ import {
   validateExamParam,
 } from "@/lib/paper-routes";
 import {
+  buildDeptExamMetadataDescription,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -35,6 +36,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: PageProps<"/departments/[dept]/[exam]">): Promise<Metadata> {
   const config = getServerSeoConfig();
   const { dept, exam } = await params;
@@ -48,21 +50,28 @@ export async function generateMetadata({
     };
   }
 
-  const path = getDepartmentExamPath(department.slug, examType);
-  const count = getPapersForDepartment(department.slug).filter(
+  const queryParams = await searchParams;
+  const examPapers = getPapersForDepartment(department.slug).filter(
     (p) => p.examType === examType,
-  ).length;
+  );
   const decision = getIndexingDecision(
-    { routeType: "dept-exam", path },
+    {
+      routeType: "dept-exam",
+      department: dept,
+      exam: examType,
+      rawExamSegment: exam,
+      queryParams,
+    },
     config,
   );
 
   return {
     title: `${department.name} ${examType} Papers | ${SITE_NAME}`,
-    description:
-      count > 0
-        ? `Browse ${count} ${examType.toLowerCase()} sample listings in ${department.name}.`
-        : `No ${examType.toLowerCase()} papers listed yet for ${department.name}.`,
+    description: buildDeptExamMetadataDescription(
+      department.name,
+      examType,
+      examPapers,
+    ),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,

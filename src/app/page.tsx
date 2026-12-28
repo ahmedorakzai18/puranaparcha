@@ -18,6 +18,7 @@ import {
   getVisiblePapers,
 } from "@/lib/catalog";
 import {
+  buildHomeMetadataDescription,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -36,7 +37,7 @@ export async function generateMetadata({
 
   return {
     title: SITE_NAME,
-    description: `${SITE_TAGLINE} Currently previewing IMSciences Peshawar Software Engineering Semester III sample listings.`,
+    description: buildHomeMetadataDescription(config.papers),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,

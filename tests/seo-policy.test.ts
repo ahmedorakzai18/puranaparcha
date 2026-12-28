@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import {
   SAMPLE_PAPERS,
@@ -10,7 +12,18 @@ import {
 import {
   SITE_ORIGIN,
   buildCanonicalUrl,
+  buildCourseExamMetadataDescription,
+  buildCourseMetadataDescription,
+  buildDepartmentMetadataDescription,
+  buildDeptExamMetadataDescription,
+  buildDeptExamYearMetadataDescription,
+  buildDetailMetadataCopy,
+  buildHomeMetadataDescription,
+  buildPapersMetadataDescription,
+  buildSearchMetadataDescription,
+  buildSemesterMetadataDescription,
   getIndexingDecision,
+  getPaperStatusCounts,
   getPublishedRealPapers,
   getRobotsMetadata,
   getRobotsTxtConfig,
@@ -19,6 +32,7 @@ import {
   isSitemapEligible,
   normalizeCanonicalPath,
   parsePublicationFlag,
+  resolveCanonicalRoute,
   type SeoPolicyConfig,
 } from "../src/lib/seo-policy";
 
@@ -660,5 +674,622 @@ describe("Sitemap and robots.txt policy", () => {
       ).indexable,
       false,
     );
+  });
+});
+
+describe("Canonical vs alias indexing (Step 4A.1)", () => {
+  const realCodedCourse = makeFixture({
+    id: "7001",
+    department: "software-engineering",
+    course: "Algorithms",
+    courseCode: "CS-201",
+    courseAliases: ["algo", "algos"],
+    examType: "Midterm",
+    year: 2025,
+    status: "Real",
+  });
+
+  const realDsWithAlias = makeFixture({
+    id: "7002",
+    department: "software-engineering",
+    course: "Data Structures",
+    courseAliases: ["dsa", "ds"],
+    examType: "Midterm",
+    year: 2025,
+    status: "Real",
+  });
+
+  const realAccounting = makeFixture({
+    id: "7003",
+    department: "accounting-finance",
+    course: "Financial Accounting",
+    courseAliases: ["fa"],
+    examType: "Final",
+    year: 2025,
+    status: "Real",
+  });
+
+  const aliasCatalog: SamplePaper[] = [
+    realCodedCourse,
+    realDsWithAlias,
+    realAccounting,
+  ];
+  const aliasLaunchConfig: SeoPolicyConfig = {
+    publicIndexingEnabled: "true",
+    papers: aliasCatalog,
+  };
+
+  it("blocks indexing on department aliases, legacy slugs, and casing variants", () => {
+    const aliases = [
+      { dept: "se", expected: "/departments/software-engineering" },
+      { dept: "bsse", expected: "/departments/software-engineering" },
+      { dept: "SE", expected: "/departments/software-engineering" },
+      { dept: "Software-Engineering", expected: "/departments/software-engineering" },
+      { dept: "SOFTWARE-ENGINEERING", expected: "/departments/software-engineering" },
+      { dept: "accounting", expected: "/departments/accounting-finance" },
+      { dept: "af", expected: "/departments/accounting-finance" },
+      { dept: "Accounting-Finance", expected: "/departments/accounting-finance" },
+    ];
+
+    for (const tc of aliases) {
+      const decision = getIndexingDecision(
+        { routeType: "department", department: tc.dept },
+        aliasLaunchConfig,
+      );
+      assert.equal(decision.indexable, false, `Alias dept ${tc.dept} must be noindex`);
+      assert.equal(decision.follow, true);
+      assert.equal(decision.reason, "non-canonical-alias");
+      assert.equal(decision.canonicalPath, tc.expected);
+      assert.equal(
+        isSitemapEligible({ routeType: "department", department: tc.dept }, aliasLaunchConfig),
+        false,
+      );
+    }
+
+    const clean = getIndexingDecision(
+      { routeType: "department", department: "software-engineering" },
+      aliasLaunchConfig,
+    );
+    assert.equal(clean.indexable, true);
+    assert.equal(clean.reason, "eligible");
+  });
+
+  it("blocks indexing on course aliases, course code aliases, and casing variants", () => {
+    const cases = [
+      {
+        course: "dsa",
+        expected: "/departments/software-engineering/courses/data-structures",
+      },
+      {
+        course: "Data-Structures",
+        expected: "/departments/software-engineering/courses/data-structures",
+      },
+      {
+        course: "algo",
+        expected: "/departments/software-engineering/courses/cs-201-algorithms",
+      },
+      {
+        course: "CS201",
+        expected: "/departments/software-engineering/courses/cs-201-algorithms",
+      },
+      {
+        course: "cs-201",
+        expected: "/departments/software-engineering/courses/cs-201-algorithms",
+      },
+      {
+        course: "CS-201",
+        expected: "/departments/software-engineering/courses/cs-201-algorithms",
+      },
+      {
+        course: "CS-201-algorithms",
+        expected: "/departments/software-engineering/courses/cs-201-algorithms",
+      },
+    ];
+
+    for (const tc of cases) {
+      const decision = getIndexingDecision(
+        {
+          routeType: "course",
+          department: "software-engineering",
+          course: tc.course,
+        },
+        aliasLaunchConfig,
+      );
+      assert.equal(decision.indexable, false, `Alias course ${tc.course} must be noindex`);
+      assert.equal(decision.follow, true);
+      assert.equal(decision.reason, "non-canonical-alias");
+      assert.equal(decision.canonicalPath, tc.expected);
+    }
+
+    const cleanCoded = getIndexingDecision(
+      {
+        routeType: "course",
+        department: "software-engineering",
+        course: "cs-201-algorithms",
+      },
+      aliasLaunchConfig,
+    );
+    assert.equal(cleanCoded.indexable, true);
+    assert.equal(cleanCoded.reason, "eligible");
+  });
+
+  it("blocks indexing on exam aliases, casing variants, and mixed combinations", () => {
+    const cases = [
+      {
+        label: "mid alias",
+        dept: "software-engineering",
+        course: "data-structures",
+        exam: "mid",
+        rawExamSegment: "mid",
+        expected: "/departments/software-engineering/courses/data-structures/midterm",
+      },
+      {
+        label: "Midterm uppercase route segment",
+        dept: "software-engineering",
+        course: "data-structures",
+        exam: "Midterm",
+        rawExamSegment: "Midterm",
+        expected: "/departments/software-engineering/courses/data-structures/midterm",
+      },
+      {
+        label: "MIDTERM uppercase route segment",
+        dept: "software-engineering",
+        course: "data-structures",
+        exam: "Midterm",
+        rawExamSegment: "MIDTERM",
+        expected: "/departments/software-engineering/courses/data-structures/midterm",
+      },
+      {
+        label: "mixed dept + course + exam aliases",
+        dept: "se",
+        course: "dsa",
+        exam: "Midterm",
+        rawExamSegment: "mid",
+        expected: "/departments/software-engineering/courses/data-structures/midterm",
+      },
+      {
+        label: "mixed casing + course code alias + exam alias",
+        dept: "SE",
+        course: "CS201",
+        exam: "Midterm",
+        rawExamSegment: "Mid",
+        expected: "/departments/software-engineering/courses/cs-201-algorithms/midterm",
+      },
+    ];
+
+    for (const tc of cases) {
+      const decision = getIndexingDecision(
+        {
+          routeType: "course-exam",
+          department: tc.dept,
+          course: tc.course,
+          exam: tc.exam,
+          rawExamSegment: tc.rawExamSegment,
+        },
+        aliasLaunchConfig,
+      );
+      assert.equal(decision.indexable, false, `${tc.label} must be noindex`);
+      assert.equal(decision.reason, "non-canonical-alias");
+      assert.equal(decision.canonicalPath, tc.expected);
+    }
+
+    // Alias with query params preserves normalized filter + page in canonical target
+    const aliasWithQuery = getIndexingDecision(
+      {
+        routeType: "course-exam",
+        department: "se",
+        course: "dsa",
+        exam: "Midterm",
+        rawExamSegment: "mid",
+        queryParams: new URLSearchParams("year=2025&page=2&utm_source=wa"),
+      },
+      aliasLaunchConfig,
+    );
+    assert.equal(aliasWithQuery.indexable, false);
+    assert.equal(aliasWithQuery.reason, "non-canonical-alias");
+    assert.equal(
+      aliasWithQuery.canonicalPath,
+      "/departments/software-engineering/courses/data-structures/midterm?year=2025&page=2",
+    );
+
+    // Clean lowercase route segment stays eligible
+    const clean = getIndexingDecision(
+      {
+        routeType: "course-exam",
+        department: "software-engineering",
+        course: "data-structures",
+        exam: "Midterm",
+        rawExamSegment: "midterm",
+      },
+      aliasLaunchConfig,
+    );
+    assert.equal(clean.indexable, true);
+    assert.equal(clean.reason, "eligible");
+  });
+});
+
+describe("Canonical consistency across routes (Step 4A.1)", () => {
+  const disabledLaunchConfig: SeoPolicyConfig = {
+    publicIndexingEnabled: "false",
+    papers: mixedCatalog,
+  };
+
+  it("keeps homepage canonical at '/' for filter-like and tracking queries", () => {
+    const queries = [
+      "year=2025",
+      "dept=software-engineering",
+      "dept=se&subject=data-structures",
+      "q=graphs",
+      "page=2",
+      "utm_source=whatsapp",
+    ];
+    for (const qs of queries) {
+      const enabled = getIndexingDecision(
+        { routeType: "home", queryParams: new URLSearchParams(qs) },
+        launchConfig,
+      );
+      assert.equal(enabled.indexable, false, `/?${qs} must be noindex in launch mode`);
+      assert.equal(enabled.canonicalPath, "/", `/?${qs} must keep '/' canonical`);
+      assert.equal(enabled.canonicalUrl, `${SITE_ORIGIN}/`);
+
+      const disabled = getIndexingDecision(
+        { routeType: "home", queryParams: new URLSearchParams(qs) },
+        disabledLaunchConfig,
+      );
+      assert.equal(disabled.indexable, false);
+      assert.equal(disabled.canonicalPath, "/");
+    }
+  });
+
+  it("handles /papers pagination, page=1, tracking, and filtered canonicals", () => {
+    const cases = [
+      { qs: "", expected: "/papers" },
+      { qs: "page=1", expected: "/papers" },
+      { qs: "page=1&utm_source=ig", expected: "/papers" },
+      { qs: "page=2", expected: "/papers?page=2" },
+      { qs: "page=02", expected: "/papers?page=2" },
+      { qs: "page=2&utm_source=wa", expected: "/papers?page=2" },
+      { qs: "sort=course", expected: "/papers" },
+      { qs: "year=2025", expected: "/papers?year=2025" },
+      { qs: "year=2025&page=1&utm_source=wa", expected: "/papers?year=2025" },
+      { qs: "year=2025&page=2&utm_source=wa", expected: "/papers?year=2025&page=2" },
+      { qs: "exam=quiz", expected: "/papers?exam=quiz" },
+    ];
+    for (const tc of cases) {
+      const before = getIndexingDecision(
+        { routeType: "papers", queryParams: new URLSearchParams(tc.qs) },
+        disabledLaunchConfig,
+      );
+      const after = getIndexingDecision(
+        { routeType: "papers", queryParams: new URLSearchParams(tc.qs) },
+        launchConfig,
+      );
+      assert.equal(before.indexable, false);
+      assert.equal(after.indexable, false);
+      assert.equal(before.canonicalPath, tc.expected, `disabled /papers?${tc.qs}`);
+      assert.equal(after.canonicalPath, tc.expected, `enabled /papers?${tc.qs}`);
+    }
+  });
+
+  it("preserves academic pagination identity both before and after launch", () => {
+    const routes: Array<{
+      label: string;
+      input: Omit<Parameters<typeof getIndexingDecision>[0], "queryParams">;
+      base: string;
+    }> = [
+      {
+        label: "department",
+        input: { routeType: "department", department: "software-engineering" },
+        base: "/departments/software-engineering",
+      },
+      {
+        label: "course",
+        input: {
+          routeType: "course",
+          department: "software-engineering",
+          course: "data-structures",
+        },
+        base: "/departments/software-engineering/courses/data-structures",
+      },
+      {
+        label: "course-exam",
+        input: {
+          routeType: "course-exam",
+          department: "software-engineering",
+          course: "data-structures",
+          exam: "Midterm",
+          rawExamSegment: "midterm",
+        },
+        base: "/departments/software-engineering/courses/data-structures/midterm",
+      },
+      {
+        label: "semester",
+        input: {
+          routeType: "semester",
+          department: "software-engineering",
+          semester: "semester-3",
+        },
+        base: "/departments/software-engineering/semesters/semester-3",
+      },
+      {
+        label: "dept-exam",
+        input: {
+          routeType: "dept-exam",
+          department: "software-engineering",
+          exam: "Midterm",
+          rawExamSegment: "midterm",
+        },
+        base: "/departments/software-engineering/midterm",
+      },
+      {
+        label: "dept-exam-year",
+        input: {
+          routeType: "dept-exam-year",
+          department: "software-engineering",
+          exam: "Midterm",
+          rawExamSegment: "midterm",
+          year: "2025",
+        },
+        base: "/departments/software-engineering/midterm/2025",
+      },
+    ];
+
+    for (const r of routes) {
+      for (const cfg of [disabledLaunchConfig, launchConfig]) {
+        const page2 = getIndexingDecision(
+          { ...r.input, queryParams: new URLSearchParams("page=2&utm_source=x") },
+          cfg,
+        );
+        assert.equal(page2.indexable, false, `${r.label} page=2 must be noindex`);
+        assert.equal(
+          page2.canonicalPath,
+          `${r.base}?page=2`,
+          `${r.label} page=2 canonical`,
+        );
+
+        const page1 = getIndexingDecision(
+          { ...r.input, queryParams: new URLSearchParams("page=1&utm_source=x") },
+          cfg,
+        );
+        assert.equal(page1.indexable, false);
+        assert.equal(page1.canonicalPath, r.base, `${r.label} page=1 canonical`);
+      }
+    }
+  });
+
+  it("emits no canonical URL for invalid routes", () => {
+    const invalidInputs: Array<Parameters<typeof getIndexingDecision>[0]> = [
+      { routeType: "department", department: "no-such-dept" },
+      {
+        routeType: "course",
+        department: "economics",
+        course: "data-structures",
+      },
+      {
+        routeType: "course-exam",
+        department: "software-engineering",
+        course: "data-structures",
+        exam: "quiz",
+        rawExamSegment: "quiz",
+      },
+      {
+        routeType: "semester",
+        department: "software-engineering",
+        semester: "semester-99",
+      },
+      {
+        routeType: "dept-exam",
+        department: "software-engineering",
+        exam: "quiz",
+        rawExamSegment: "quiz",
+      },
+      {
+        routeType: "dept-exam-year",
+        department: "software-engineering",
+        exam: "Midterm",
+        rawExamSegment: "midterm",
+        year: "1800",
+      },
+      { routeType: "detail", rawPaperParam: "999999" },
+      { routeType: "detail", rawPaperParam: "5005" },
+      { routeType: "offline" },
+      { routeType: "not-found" },
+    ];
+
+    for (const input of invalidInputs) {
+      const resolved = resolveCanonicalRoute(input, mixedCatalog);
+      assert.equal(resolved.canonicalPath, null, `Expected null canonical for ${input.routeType}`);
+      assert.equal(resolved.canonicalUrl, null);
+      const decision = getIndexingDecision(input, launchConfig);
+      assert.equal(decision.indexable, false);
+      assert.equal(decision.canonicalPath, null);
+      assert.equal(decision.canonicalUrl, null);
+    }
+  });
+});
+
+describe("Status-aware metadata descriptions and counts (Step 4A.1)", () => {
+  const realOnly = [
+    makeFixture({ id: "8001", course: "Data Structures", examType: "Midterm", year: 2025, status: "Real" }),
+    makeFixture({ id: "8002", course: "Operating Systems", examType: "Final", year: 2025, status: "Real" }),
+  ];
+  const sampleOnly = [
+    makeFixture({ id: "8101", course: "Data Structures", examType: "Midterm", year: 2025, status: "Sample" }),
+  ];
+  const mixed = [
+    makeFixture({ id: "8201", course: "Data Structures", examType: "Midterm", year: 2025, status: "Real" }),
+    makeFixture({ id: "8202", course: "Data Structures", examType: "Final", year: 2025, status: "Real" }),
+    makeFixture({ id: "8203", course: "Operating Systems", examType: "Midterm", year: 2025, status: "Sample" }),
+    makeFixture({ id: "8204", course: "Discrete Structures", examType: "Final", year: 2025, status: "Withdrawn" }),
+  ];
+  const withdrawnOnly = [
+    makeFixture({ id: "8301", course: "Data Structures", examType: "Midterm", year: 2025, status: "Withdrawn" }),
+  ];
+
+  it("handles sample-only, real-only, mixed, empty, and withdrawn accurately", () => {
+    const mixedCounts = getPaperStatusCounts(mixed);
+    assert.deepEqual(mixedCounts, { real: 2, sample: 1, visible: 3, withdrawn: 1 });
+
+    // Real-only: never mentions sample, never advertises PDF/download
+    for (const desc of [
+      buildHomeMetadataDescription(realOnly),
+      buildPapersMetadataDescription(realOnly),
+      buildSearchMetadataDescription(realOnly),
+      buildDepartmentMetadataDescription("Software Engineering", realOnly),
+      buildCourseMetadataDescription("Data Structures", "Software Engineering", realOnly),
+      buildCourseExamMetadataDescription("Data Structures", "Software Engineering", "Midterm", realOnly),
+      buildSemesterMetadataDescription("Software Engineering", "Semester III", realOnly),
+      buildDeptExamMetadataDescription("Software Engineering", "Midterm", realOnly),
+      buildDeptExamYearMetadataDescription("Software Engineering", "Midterm", 2025, realOnly),
+    ]) {
+      assert.equal(/sample/i.test(desc), false, `Real-only must not say sample: ${desc}`);
+      assert.equal(/\bpdf\b|download/i.test(desc), false, `Must not advertise PDF/download: ${desc}`);
+    }
+
+    // Sample-only: preserves sample label
+    const sampleDept = buildDepartmentMetadataDescription("Software Engineering", sampleOnly);
+    assert.match(sampleDept, /1 sample listing/);
+    assert.match(sampleDept, /1 course/);
+
+    // Mixed: excludes withdrawn, never counts Real as samples
+    const mixedDept = buildDepartmentMetadataDescription("Software Engineering", mixed);
+    assert.match(mixedDept, /2 past paper listings and 1 sample listing/);
+    assert.match(mixedDept, /2 courses/); // Withdrawn course excluded!
+    assert.equal(/3 sample/i.test(mixedDept), false);
+    assert.equal(/4 /i.test(mixedDept), false);
+
+    const mixedCourse = buildCourseMetadataDescription(
+      "Data Structures",
+      "Software Engineering",
+      mixed,
+    );
+    assert.match(mixedCourse, /2 past paper listings and 1 sample listing/);
+    assert.match(mixedCourse, /2 Midterm, 1 Final/); // Withdrawn Final excluded!
+
+    // Empty and withdrawn-only
+    for (const emptyList of [[], withdrawnOnly]) {
+      assert.match(buildHomeMetadataDescription(emptyList), /No listings are published yet/i);
+      assert.match(
+        buildDepartmentMetadataDescription("Economics", emptyList),
+        /No papers recorded yet/i,
+      );
+      assert.match(
+        buildCourseExamMetadataDescription("Data Structures", "Economics", "Midterm", emptyList),
+        /No midterm listings recorded yet/i,
+      );
+      assert.match(
+        buildDeptExamYearMetadataDescription("Economics", "Final", 2024, emptyList),
+        /No final 2024 listings recorded yet/i,
+      );
+    }
+  });
+
+  it("generates accurate detail metadata copy without labeling Real as Sample", () => {
+    const realCopy = buildDetailMetadataCopy(realOnly[0], "Software Engineering");
+    assert.equal(/sample|placeholder|\bpdf\b|download/i.test(realCopy.title), false);
+    assert.equal(/sample|placeholder|\bpdf\b|download/i.test(realCopy.description), false);
+    assert.match(realCopy.description, /Past paper listing #8001/);
+
+    const sampleCopy = buildDetailMetadataCopy(sampleOnly[0], "Software Engineering");
+    assert.match(sampleCopy.title, /\(Sample #8101\)/);
+    assert.match(sampleCopy.description, /Sample placeholder listing #8101/);
+    assert.equal(/\bpdf\b|download/i.test(sampleCopy.description), false);
+
+    const withdrawnCopy = buildDetailMetadataCopy(withdrawnOnly[0], "Software Engineering");
+    assert.match(withdrawnCopy.title, /Listing withdrawn/);
+    assert.match(withdrawnCopy.description, /#8301/);
+
+    // Detail pages (Real and Sample) remain noindex even in launch mode
+    assert.equal(
+      getIndexingDecision({ routeType: "detail", rawPaperParam: "8001" }, {
+        publicIndexingEnabled: "true",
+        papers: realOnly,
+      }).indexable,
+      false,
+    );
+    assert.equal(
+      getIndexingDecision({ routeType: "detail", rawPaperParam: "8101" }, {
+        publicIndexingEnabled: "true",
+        papers: sampleOnly,
+      }).indexable,
+      false,
+    );
+  });
+
+  it("wires route metadata generators to raw params and unconditional searchParams", () => {
+    const repoRoot = process.cwd();
+    const routeChecks: Array<{ file: string; mustContain: string[]; mustNotContain: string[] }> = [
+      {
+        file: "src/app/papers/page.tsx",
+        mustContain: ["generateMetadata", "await searchParams", "buildPapersMetadataDescription"],
+        mustNotContain: ["export const metadata"],
+      },
+      {
+        file: "src/app/departments/[dept]/page.tsx",
+        mustContain: ["department: dept", "await searchParams", "buildDepartmentMetadataDescription"],
+        mustNotContain: ["isPublicationEnabled(config) ? await searchParams", "department: department.slug"],
+      },
+      {
+        file: "src/app/departments/[dept]/courses/[course]/page.tsx",
+        mustContain: ["department: dept", "course,", "await searchParams", "buildCourseMetadataDescription"],
+        mustNotContain: ["isPublicationEnabled(config) ? await searchParams", "course: found.summary.courseSlug"],
+      },
+      {
+        file: "src/app/departments/[dept]/courses/[course]/[exam]/page.tsx",
+        mustContain: [
+          "department: dept",
+          "course,",
+          "rawExamSegment: exam",
+          "await searchParams",
+          "buildCourseExamMetadataDescription",
+        ],
+        mustNotContain: ["isPublicationEnabled(config) ? await searchParams", "course: found.summary.courseSlug"],
+      },
+      {
+        file: "src/app/departments/[dept]/semesters/[sem]/page.tsx",
+        mustContain: ["department: dept", "semester: sem", "await searchParams", "buildSemesterMetadataDescription"],
+        mustNotContain: [],
+      },
+      {
+        file: "src/app/departments/[dept]/[exam]/page.tsx",
+        mustContain: ["department: dept", "rawExamSegment: exam", "await searchParams", "buildDeptExamMetadataDescription"],
+        mustNotContain: [],
+      },
+      {
+        file: "src/app/departments/[dept]/[exam]/[year]/page.tsx",
+        mustContain: [
+          "department: dept",
+          "rawExamSegment: exam",
+          "year,",
+          "await searchParams",
+          "buildDeptExamYearMetadataDescription",
+        ],
+        mustNotContain: [],
+      },
+    ];
+
+    for (const check of routeChecks) {
+      const fullContent = fs.readFileSync(path.join(repoRoot, check.file), "utf8");
+      const metaStart = fullContent.indexOf("export async function generateMetadata");
+      const metaEnd = fullContent.indexOf("export default", metaStart === -1 ? 0 : metaStart);
+      const content =
+        metaStart !== -1 && metaEnd !== -1
+          ? fullContent.slice(metaStart, metaEnd)
+          : fullContent;
+      for (const snippet of check.mustContain) {
+        assert.equal(
+          content.includes(snippet),
+          true,
+          `${check.file} generateMetadata must contain: ${snippet}`,
+        );
+      }
+      for (const forbidden of check.mustNotContain) {
+        assert.equal(
+          content.includes(forbidden),
+          false,
+          `${check.file} generateMetadata must not contain: ${forbidden}`,
+        );
+      }
+    }
   });
 });

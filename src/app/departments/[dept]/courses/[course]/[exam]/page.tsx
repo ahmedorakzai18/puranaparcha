@@ -19,10 +19,10 @@ import {
   validateExamParam,
 } from "@/lib/paper-routes";
 import {
+  buildCourseExamMetadataDescription,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
-  isPublicationEnabled,
 } from "@/lib/seo-policy";
 
 export function generateStaticParams() {
@@ -53,17 +53,18 @@ export async function generateMetadata({
     };
   }
 
-  const queryParams = isPublicationEnabled(config) ? await searchParams : null;
+  const queryParams = await searchParams;
   const heading = formatCourseHeading(found.summary);
-  const matchingCount = found.papers.filter(
+  const matchingPapers = found.papers.filter(
     (paper) => paper.examType === examType,
-  ).length;
+  );
   const decision = getIndexingDecision(
     {
       routeType: "course-exam",
-      department: relation.department.slug,
-      course: found.summary.courseSlug,
+      department: dept,
+      course,
       exam: examType,
+      rawExamSegment: exam,
       queryParams,
     },
     config,
@@ -71,10 +72,12 @@ export async function generateMetadata({
 
   return {
     title: `${heading} ${examType} — ${relation.department.name} | ${SITE_NAME}`,
-    description:
-      matchingCount > 0
-        ? `Browse ${matchingCount} ${examType.toLowerCase()} sample listings for ${heading} (${relation.department.name}).`
-        : `No ${examType.toLowerCase()} listings recorded yet for ${heading} (${relation.department.name}).`,
+    description: buildCourseExamMetadataDescription(
+      heading,
+      relation.department.name,
+      examType,
+      matchingPapers,
+    ),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,

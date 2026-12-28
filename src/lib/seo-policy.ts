@@ -2,6 +2,12 @@ import type { Metadata, MetadataRoute } from "next";
 import {
   LIVE_URL,
   SAMPLE_PAPERS,
+  SITE_NAME,
+  SITE_TAGLINE,
+  formatSemester,
+  getDepartmentExamPath,
+  getDepartmentExamYearPath,
+  getSemesterPath,
   getVisiblePapers,
   isWithdrawnPaper,
   resolvePaperDetail,
@@ -17,6 +23,8 @@ import {
   validateDepartmentParam,
   validateDeptCourseRelation,
   validateExamParam,
+  validateSemesterSlugParam,
+  validateYearParam,
   type RawQueryParams,
 } from "./paper-routes";
 
@@ -36,6 +44,7 @@ export type IndexingReason =
   | "withdrawn"
   | "empty-results"
   | "filtered-results"
+  | "non-canonical-alias"
   | "utility-page"
   | "eligible";
 
@@ -69,15 +78,43 @@ export type SeoRouteInput = {
   routeType: SeoRouteType;
   /** Relative pathname for non-dynamic routes (e.g. "/about", "/saved", "/papers"). */
   path?: string;
+  /** Raw department route segment (or canonical slug when calling programmatically). */
   department?: string | null;
+  /** Raw course route segment (or canonical slug when calling programmatically). */
   course?: string | null;
+  /** Canonical ExamType enum or raw exam segment (e.g. "mid", "midterm"). */
   exam?: ExamType | string | null;
+  /**
+   * Raw URL exam segment from route params (e.g. "Midterm", "MID", "mid", "midterm").
+   * When supplied, exact lowercase match is required for canonical status.
+   */
+  rawExamSegment?: string | null;
+  /** Raw semester route segment slug (e.g. "semester-3"). */
   semester?: string | null;
-  year?: number | null;
+  /** Numeric year or raw year route segment string. */
+  year?: number | string | null;
   rawPaperParam?: string | null;
   queryParams?: RawQueryParams | null;
   /** Explicit route validity override when caller already validated route params. */
   isRouteValid?: boolean;
+};
+
+export type PaperStatusCounts = {
+  real: number;
+  sample: number;
+  visible: number;
+  withdrawn: number;
+};
+
+export type CanonicalResolution = {
+  isRouteValid: boolean;
+  isNonCanonicalAlias: boolean;
+  hasQueryParams: boolean;
+  canonicalPath: string | null;
+  canonicalUrl: string | null;
+  matchingRealCount: number;
+  matchingSampleCount: number;
+  matchingVisibleCount: number;
 };
 
 export type IndexingDecision = {
@@ -96,6 +133,17 @@ const ELIGIBLE_ROUTE_TYPES = new Set<SeoRouteType>([
   "department",
   "course",
   "course-exam",
+]);
+
+/** Listing routes whose canonical URLs preserve pagination and normalized filters. */
+const COLLECTION_CANONICAL_ROUTE_TYPES = new Set<SeoRouteType>([
+  "papers",
+  "department",
+  "course",
+  "course-exam",
+  "semester",
+  "dept-exam",
+  "dept-exam-year",
 ]);
 
 const TRACKING_QUERY_KEYS = new Set([
@@ -170,6 +218,219 @@ export function getPublishedRealPapers(
   papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): SamplePaper[] {
   return papers.filter((paper) => paper.status === "Real");
+}
+
+/**
+ * Counts papers strictly by explicit status. Withdrawn and unrecognized
+ * statuses are never included in `real`, `sample`, or `visible`.
+ */
+export function getPaperStatusCounts(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): PaperStatusCounts {
+  let real = 0;
+  let sample = 0;
+  let withdrawn = 0;
+  for (const paper of papers) {
+    if (paper.status === "Real") {
+      real += 1;
+    } else if (paper.status === "Sample") {
+      sample += 1;
+    } else if (paper.status === "Withdrawn") {
+      withdrawn += 1;
+    }
+  }
+  return { real, sample, visible: real + sample, withdrawn };
+}
+
+function pluralize(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+/**
+ * Formats an honest listing summary phrase for metadata descriptions.
+ * Never counts Real papers as samples and never advertises PDFs/downloads.
+ */
+export function formatListingCountsPhrase(
+  counts: PaperStatusCounts,
+  qualifier?: string,
+): string {
+  const q = qualifier ? `${qualifier} ` : "";
+  const parts: string[] = [];
+  if (counts.real > 0) {
+    parts.push(
+      pluralize(
+        counts.real,
+        `${q}past paper listing`,
+        `${q}past paper listings`,
+      ),
+    );
+  }
+  if (counts.sample > 0) {
+    parts.push(
+      pluralize(counts.sample, `${q}sample listing`, `${q}sample listings`),
+    );
+  }
+  if (parts.length === 0) {
+    return "";
+  }
+  return parts.join(" and ");
+}
+
+function countVisibleCourses(papers: readonly SamplePaper[]): number {
+  const keys = new Set<string>();
+  for (const paper of papers) {
+    if (paper.status === "Real" || paper.status === "Sample") {
+      keys.add(`${paper.department}::${paper.courseSlug}`);
+    }
+  }
+  return keys.size;
+}
+
+export function buildHomeMetadataDescription(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string {
+  const counts = getPaperStatusCounts(papers);
+  const phrase = formatListingCountsPhrase(counts);
+  if (!phrase) {
+    return `${SITE_TAGLINE} No listings are published yet.`;
+  }
+  return `${SITE_TAGLINE} Browse ${phrase} across the archive.`;
+}
+
+export function buildPapersMetadataDescription(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string {
+  const counts = getPaperStatusCounts(papers);
+  const phrase = formatListingCountsPhrase(counts);
+  if (!phrase) {
+    return `Browse ${SITE_NAME} past paper listings by department, semester, subject, exam type, and year. No listings recorded yet.`;
+  }
+  return `Browse ${phrase} by department, semester, subject, exam type, and year on ${SITE_NAME}.`;
+}
+
+export function buildSearchMetadataDescription(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string {
+  const counts = getPaperStatusCounts(papers);
+  if (counts.real > 0 && counts.sample === 0) {
+    return `Search ${SITE_NAME} departments, courses, and past paper listings with filters and sorting.`;
+  }
+  if (counts.sample > 0 && counts.real === 0) {
+    return `Search ${SITE_NAME} departments, courses, and sample listings with filters and sorting.`;
+  }
+  if (counts.real > 0 && counts.sample > 0) {
+    return `Search ${SITE_NAME} departments, courses, past paper listings, and sample listings with filters and sorting.`;
+  }
+  return `Search ${SITE_NAME} departments and courses with filters and sorting.`;
+}
+
+export function buildDepartmentMetadataDescription(
+  departmentName: string,
+  papers: readonly SamplePaper[],
+): string {
+  const counts = getPaperStatusCounts(papers);
+  const phrase = formatListingCountsPhrase(counts);
+  if (!phrase) {
+    return `${departmentName} past papers on ${SITE_NAME}. No papers recorded yet.`;
+  }
+  const courses = countVisibleCourses(papers);
+  const courseLabel = pluralize(courses, "course", "courses");
+  return `Browse ${phrase} across ${courseLabel} for ${departmentName}.`;
+}
+
+export function buildCourseMetadataDescription(
+  courseHeading: string,
+  departmentName: string,
+  papers: readonly SamplePaper[],
+): string {
+  const counts = getPaperStatusCounts(papers);
+  const phrase = formatListingCountsPhrase(counts);
+  if (!phrase) {
+    return `No listings recorded yet for ${courseHeading} (${departmentName}).`;
+  }
+  const visible = papers.filter(
+    (p) => p.status === "Real" || p.status === "Sample",
+  );
+  const midtermCount = visible.filter((p) => p.examType === "Midterm").length;
+  const finalCount = visible.filter((p) => p.examType === "Final").length;
+  return `${phrase} for ${courseHeading} (${departmentName}): ${midtermCount} Midterm, ${finalCount} Final.`;
+}
+
+export function buildCourseExamMetadataDescription(
+  courseHeading: string,
+  departmentName: string,
+  examType: ExamType,
+  papers: readonly SamplePaper[],
+): string {
+  const counts = getPaperStatusCounts(papers);
+  const phrase = formatListingCountsPhrase(counts, examType.toLowerCase());
+  if (!phrase) {
+    return `No ${examType.toLowerCase()} listings recorded yet for ${courseHeading} (${departmentName}).`;
+  }
+  return `Browse ${phrase} for ${courseHeading} (${departmentName}).`;
+}
+
+export function buildSemesterMetadataDescription(
+  departmentName: string,
+  semesterLabel: string,
+  papers: readonly SamplePaper[],
+): string {
+  const counts = getPaperStatusCounts(papers);
+  const phrase = formatListingCountsPhrase(counts);
+  if (!phrase) {
+    return `No past papers listed yet for ${departmentName}, ${semesterLabel}. Request a paper on ${SITE_NAME}.`;
+  }
+  return `Browse ${phrase} for ${departmentName}, ${semesterLabel}.`;
+}
+
+export function buildDeptExamMetadataDescription(
+  departmentName: string,
+  examType: ExamType,
+  papers: readonly SamplePaper[],
+): string {
+  const counts = getPaperStatusCounts(papers);
+  const phrase = formatListingCountsPhrase(counts, examType.toLowerCase());
+  if (!phrase) {
+    return `No ${examType.toLowerCase()} papers listed yet for ${departmentName}.`;
+  }
+  return `Browse ${phrase} in ${departmentName}.`;
+}
+
+export function buildDeptExamYearMetadataDescription(
+  departmentName: string,
+  examType: ExamType,
+  year: number,
+  papers: readonly SamplePaper[],
+): string {
+  const counts = getPaperStatusCounts(papers);
+  const phrase = formatListingCountsPhrase(counts, examType.toLowerCase());
+  if (!phrase) {
+    return `No ${examType.toLowerCase()} ${year} listings recorded yet for ${departmentName}.`;
+  }
+  return `Browse ${phrase} (${year}) for ${departmentName} on ${SITE_NAME}.`;
+}
+
+export function buildDetailMetadataCopy(
+  paper: SamplePaper,
+  departmentName?: string | null,
+): { title: string; description: string } {
+  if (isWithdrawnPaper(paper)) {
+    return {
+      title: `Listing withdrawn | ${SITE_NAME}`,
+      description: `This listing (#${paper.id}) has been withdrawn from the archive.`,
+    };
+  }
+  const deptSuffix = departmentName ? ` (${departmentName})` : "";
+  if (paper.status === "Real") {
+    return {
+      title: `${paper.title} (#${paper.id}) | ${SITE_NAME}`,
+      description: `Past paper listing #${paper.id} for ${paper.course} ${paper.examType} ${paper.year}${deptSuffix}.`,
+    };
+  }
+  return {
+    title: `${paper.title} (Sample #${paper.id}) | ${SITE_NAME}`,
+    description: `Sample placeholder listing #${paper.id} for ${paper.course} ${paper.examType} ${paper.year}${deptSuffix}. No file attached yet.`,
+  };
 }
 
 function getPapersFromConfig(config?: SeoPolicyConfig): readonly SamplePaper[] {
@@ -326,8 +587,10 @@ function resolveCollectionCanonicalPath(
   baseCleanPath: string,
   pathFilters: {
     department?: string | null;
+    semester?: string | null;
     subject?: string | null;
     exam?: ExamType | null;
+    year?: number | null;
   },
   query: QueryAnalysis,
   papers: readonly SamplePaper[],
@@ -367,6 +630,11 @@ function resolveCollectionCanonicalPath(
     return qs ? `${baseCleanPath}?${qs}` : baseCleanPath;
   }
 
+  // If only pagination (>1) is present on a clean landing, keep it anchored on baseCleanPath.
+  if (!hasFilters && page > 1) {
+    return `${baseCleanPath}?page=${page}`;
+  }
+
   // Valid filtered and/or paginated view: use Step 3.2 URL builder for deterministic
   // param ordering, omitting default sort and page=1, excluding tracking params.
   const built = buildResultsUrl(
@@ -385,12 +653,372 @@ function resolveCollectionCanonicalPath(
     papers,
   );
 
-  // If only pagination (>1) is present on a clean landing, keep it anchored on baseCleanPath.
-  if (!hasFilters && page > 1) {
-    return `${baseCleanPath}?page=${page}`;
+  return normalizeCanonicalPath(built);
+}
+
+function resolveExamSegment(input: SeoRouteInput): {
+  examType: ExamType | null;
+  isAlias: boolean;
+} {
+  const hasRaw =
+    input.rawExamSegment !== undefined && input.rawExamSegment !== null;
+  const rawPrimary = hasRaw ? input.rawExamSegment! : input.exam ?? null;
+  const examType = validateExamParam(
+    rawPrimary !== null ? String(rawPrimary) : null,
+  );
+  if (!examType) {
+    return { examType: null, isAlias: false };
   }
 
-  return normalizeCanonicalPath(built);
+  if (hasRaw) {
+    if (input.exam !== undefined && input.exam !== null) {
+      const expected = validateExamParam(String(input.exam));
+      if (!expected || expected !== examType) {
+        return { examType: null, isAlias: false };
+      }
+    }
+    return {
+      examType,
+      isAlias: input.rawExamSegment !== examType.toLowerCase(),
+    };
+  }
+
+  if (typeof input.exam === "string") {
+    const isExactCanonical =
+      input.exam === examType || input.exam === examType.toLowerCase();
+    return { examType, isAlias: !isExactCanonical };
+  }
+
+  return { examType, isAlias: false };
+}
+
+function resolveYearSegment(rawYear: number | string | null | undefined): {
+  year: number | null;
+  isAlias: boolean;
+} {
+  if (typeof rawYear === "number") {
+    if (!Number.isInteger(rawYear) || rawYear < 1900 || rawYear > 2100) {
+      return { year: null, isAlias: false };
+    }
+    return { year: rawYear, isAlias: false };
+  }
+  const parsed = validateYearParam(rawYear ?? null);
+  if (parsed === null) {
+    return { year: null, isAlias: false };
+  }
+  return { year: parsed, isAlias: rawYear !== String(parsed) };
+}
+
+/**
+ * Computes canonical path/URL, route validity, alias status, and matching paper
+ * counts independently of publication permission.
+ */
+export function resolveCanonicalRoute(
+  input: SeoRouteInput,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): CanonicalResolution {
+  const visiblePapers = getVisiblePapers(papers);
+  const query = analyzeQueryParams(input.queryParams);
+
+  const finalize = (opts: {
+    isRouteValid: boolean;
+    isNonCanonicalAlias: boolean;
+    canonicalPath: string | null;
+    matchingRealCount: number;
+    matchingSampleCount: number;
+    matchingVisibleCount: number;
+  }): CanonicalResolution => {
+    const cleanPath =
+      opts.canonicalPath !== null
+        ? normalizeCanonicalPath(opts.canonicalPath)
+        : null;
+    return {
+      isRouteValid: opts.isRouteValid,
+      isNonCanonicalAlias: opts.isNonCanonicalAlias,
+      hasQueryParams: query.hasAnyParam,
+      canonicalPath: cleanPath,
+      canonicalUrl: cleanPath !== null ? buildCanonicalUrl(cleanPath) : null,
+      matchingRealCount: opts.matchingRealCount,
+      matchingSampleCount: opts.matchingSampleCount,
+      matchingVisibleCount: opts.matchingVisibleCount,
+    };
+  };
+
+  if (input.routeType === "offline" || input.routeType === "not-found") {
+    return finalize({
+      isRouteValid: input.routeType === "offline",
+      isNonCanonicalAlias: false,
+      canonicalPath: null,
+      matchingRealCount: 0,
+      matchingSampleCount: 0,
+      matchingVisibleCount: 0,
+    });
+  }
+
+  if (input.isRouteValid === false) {
+    return finalize({
+      isRouteValid: false,
+      isNonCanonicalAlias: false,
+      canonicalPath: null,
+      matchingRealCount: 0,
+      matchingSampleCount: 0,
+      matchingVisibleCount: 0,
+    });
+  }
+
+  if (input.routeType === "detail") {
+    const lookup = input.rawPaperParam
+      ? resolvePaperDetail(input.rawPaperParam, papers)
+      : { status: "not-found" as const };
+    if (lookup.status === "not-found") {
+      return finalize({
+        isRouteValid: false,
+        isNonCanonicalAlias: false,
+        canonicalPath: null,
+        matchingRealCount: 0,
+        matchingSampleCount: 0,
+        matchingVisibleCount: 0,
+      });
+    }
+    if (lookup.status === "withdrawn" || isWithdrawnPaper(lookup.paper)) {
+      return finalize({
+        isRouteValid: true,
+        isNonCanonicalAlias: false,
+        canonicalPath: null,
+        matchingRealCount: 0,
+        matchingSampleCount: 0,
+        matchingVisibleCount: 0,
+      });
+    }
+    const counts = getPaperStatusCounts([lookup.paper]);
+    return finalize({
+      isRouteValid: true,
+      isNonCanonicalAlias: lookup.status === "redirect",
+      canonicalPath: lookup.canonicalPath,
+      matchingRealCount: counts.real,
+      matchingSampleCount: counts.sample,
+      matchingVisibleCount: counts.visible,
+    });
+  }
+
+  let baseCleanPath: string | null = input.path ?? null;
+  let routeValid = true;
+  let isNonCanonicalAlias = false;
+  let matchingPapers: readonly SamplePaper[] = visiblePapers;
+  const pathFilters: {
+    department?: string | null;
+    semester?: string | null;
+    subject?: string | null;
+    exam?: ExamType | null;
+    year?: number | null;
+  } = {};
+
+  if (input.routeType === "home") {
+    // Homepage always retains its own canonical "/" and never turns filter-like
+    // queries into /papers canonicals because "/" does not render that collection.
+    const counts = getPaperStatusCounts(papers);
+    return finalize({
+      isRouteValid: true,
+      isNonCanonicalAlias: false,
+      canonicalPath: "/",
+      matchingRealCount: counts.real,
+      matchingSampleCount: counts.sample,
+      matchingVisibleCount: counts.visible,
+    });
+  } else if (input.routeType === "papers") {
+    baseCleanPath = "/papers";
+  } else if (input.routeType === "search") {
+    baseCleanPath = "/search";
+  } else if (input.routeType === "saved") {
+    baseCleanPath = "/saved";
+  } else if (input.routeType === "info") {
+    baseCleanPath = input.path ? normalizeCanonicalPath(input.path) : null;
+  } else if (input.routeType === "department") {
+    const dept = validateDepartmentParam(input.department);
+    if (!dept) {
+      routeValid = false;
+      baseCleanPath = null;
+      matchingPapers = [];
+    } else {
+      isNonCanonicalAlias = input.department !== dept.slug;
+      baseCleanPath = getDepartmentUrl(dept.slug);
+      pathFilters.department = dept.slug;
+      matchingPapers = visiblePapers.filter((p) => p.department === dept.slug);
+    }
+  } else if (input.routeType === "course") {
+    const relation = validateDeptCourseRelation(
+      input.department,
+      input.course,
+      papers,
+    );
+    if (!relation) {
+      routeValid = false;
+      baseCleanPath = null;
+      matchingPapers = [];
+    } else {
+      isNonCanonicalAlias =
+        input.department !== relation.department.slug ||
+        input.course !== relation.subject.slug;
+      baseCleanPath = getDepartmentCourseUrl(
+        relation.department.slug,
+        relation.subject.slug,
+      );
+      pathFilters.department = relation.department.slug;
+      pathFilters.subject = relation.subject.slug;
+      matchingPapers = visiblePapers.filter(
+        (p) =>
+          p.department === relation.department.slug &&
+          p.courseSlug === relation.subject.slug,
+      );
+    }
+  } else if (input.routeType === "course-exam") {
+    const relation = validateDeptCourseRelation(
+      input.department,
+      input.course,
+      papers,
+    );
+    const exam = resolveExamSegment(input);
+    if (!relation || !exam.examType) {
+      routeValid = false;
+      baseCleanPath = null;
+      matchingPapers = [];
+    } else {
+      isNonCanonicalAlias =
+        input.department !== relation.department.slug ||
+        input.course !== relation.subject.slug ||
+        exam.isAlias;
+      baseCleanPath = getDepartmentCourseExamUrl(
+        relation.department.slug,
+        relation.subject.slug,
+        exam.examType,
+      );
+      pathFilters.department = relation.department.slug;
+      pathFilters.subject = relation.subject.slug;
+      pathFilters.exam = exam.examType;
+      matchingPapers = visiblePapers.filter(
+        (p) =>
+          p.department === relation.department.slug &&
+          p.courseSlug === relation.subject.slug &&
+          p.examType === exam.examType,
+      );
+    }
+  } else if (input.routeType === "semester") {
+    if (input.department !== undefined || input.semester !== undefined) {
+      const dept = validateDepartmentParam(input.department);
+      const sem = validateSemesterSlugParam(input.semester);
+      if (!dept || !sem) {
+        routeValid = false;
+        baseCleanPath = null;
+        matchingPapers = [];
+      } else {
+        isNonCanonicalAlias =
+          input.department !== dept.slug || input.semester !== sem.slug;
+        baseCleanPath = getSemesterPath(dept.slug, sem.slug);
+        pathFilters.department = dept.slug;
+        pathFilters.semester = sem.label;
+        matchingPapers = visiblePapers.filter(
+          (p) =>
+            p.department === dept.slug &&
+            formatSemester(p.semester) === sem.label,
+        );
+      }
+    } else {
+      matchingPapers = [];
+      baseCleanPath = input.path ? normalizeCanonicalPath(input.path) : null;
+    }
+  } else if (input.routeType === "dept-exam") {
+    if (
+      input.department !== undefined ||
+      input.exam !== undefined ||
+      input.rawExamSegment !== undefined
+    ) {
+      const dept = validateDepartmentParam(input.department);
+      const exam = resolveExamSegment(input);
+      if (!dept || !exam.examType) {
+        routeValid = false;
+        baseCleanPath = null;
+        matchingPapers = [];
+      } else {
+        isNonCanonicalAlias = input.department !== dept.slug || exam.isAlias;
+        baseCleanPath = getDepartmentExamPath(dept.slug, exam.examType);
+        pathFilters.department = dept.slug;
+        pathFilters.exam = exam.examType;
+        matchingPapers = visiblePapers.filter(
+          (p) => p.department === dept.slug && p.examType === exam.examType,
+        );
+      }
+    } else {
+      matchingPapers = [];
+      baseCleanPath = input.path ? normalizeCanonicalPath(input.path) : null;
+    }
+  } else if (input.routeType === "dept-exam-year") {
+    if (
+      input.department !== undefined ||
+      input.exam !== undefined ||
+      input.rawExamSegment !== undefined ||
+      input.year !== undefined
+    ) {
+      const dept = validateDepartmentParam(input.department);
+      const exam = resolveExamSegment(input);
+      const year = resolveYearSegment(input.year);
+      if (!dept || !exam.examType || year.year === null) {
+        routeValid = false;
+        baseCleanPath = null;
+        matchingPapers = [];
+      } else {
+        isNonCanonicalAlias =
+          input.department !== dept.slug || exam.isAlias || year.isAlias;
+        baseCleanPath = getDepartmentExamYearPath(
+          dept.slug,
+          exam.examType,
+          year.year,
+        );
+        pathFilters.department = dept.slug;
+        pathFilters.exam = exam.examType;
+        pathFilters.year = year.year;
+        matchingPapers = visiblePapers.filter(
+          (p) =>
+            p.department === dept.slug &&
+            p.examType === exam.examType &&
+            p.year === year.year,
+        );
+      }
+    } else {
+      matchingPapers = [];
+      baseCleanPath = input.path ? normalizeCanonicalPath(input.path) : null;
+    }
+  }
+
+  let canonicalPath: string | null = null;
+  if (routeValid && baseCleanPath !== null) {
+    if (COLLECTION_CANONICAL_ROUTE_TYPES.has(input.routeType)) {
+      canonicalPath = resolveCollectionCanonicalPath(
+        baseCleanPath,
+        pathFilters,
+        query,
+        papers,
+      );
+    } else {
+      canonicalPath = baseCleanPath;
+    }
+  }
+
+  const counts =
+    input.routeType === "papers" ||
+    input.routeType === "search" ||
+    input.routeType === "saved" ||
+    input.routeType === "info"
+      ? getPaperStatusCounts(papers)
+      : getPaperStatusCounts(matchingPapers);
+
+  return finalize({
+    isRouteValid: routeValid,
+    isNonCanonicalAlias,
+    canonicalPath,
+    matchingRealCount: counts.real,
+    matchingSampleCount: counts.sample,
+    matchingVisibleCount: counts.visible,
+  });
 }
 
 /**
@@ -404,27 +1032,26 @@ export function getIndexingDecision(
   const papers = getPapersFromConfig(config);
   const enabled = isPublicationEnabled(config);
   const publishedReal = getPublishedRealPapers(papers);
-  const visiblePapers = getVisiblePapers(papers);
-  const query = analyzeQueryParams(input.queryParams);
+  const resolved = resolveCanonicalRoute(input, papers);
 
   const buildResult = (opts: {
     indexable: boolean;
     follow: boolean;
     reason: IndexingReason;
-    realCount: number;
-    visibleCount: number;
-    canonicalPath: string | null;
+    realCount?: number;
+    visibleCount?: number;
+    canonicalPath?: string | null;
   }): IndexingDecision => {
     const cleanPath =
-      opts.canonicalPath !== null
-        ? normalizeCanonicalPath(opts.canonicalPath)
-        : null;
+      opts.canonicalPath !== undefined
+        ? opts.canonicalPath
+        : resolved.canonicalPath;
     return {
       indexable: opts.indexable,
       follow: opts.follow,
       reason: opts.reason,
-      realCount: opts.realCount,
-      visibleCount: opts.visibleCount,
+      realCount: opts.realCount ?? resolved.matchingRealCount,
+      visibleCount: opts.visibleCount ?? resolved.matchingVisibleCount,
       canonicalPath: cleanPath,
       canonicalUrl: cleanPath !== null ? buildCanonicalUrl(cleanPath) : null,
     };
@@ -442,7 +1069,7 @@ export function getIndexingDecision(
     });
   }
 
-  if (input.routeType === "not-found" || input.isRouteValid === false) {
+  if (input.routeType === "not-found" || !resolved.isRouteValid) {
     return buildResult({
       indexable: false,
       follow: true,
@@ -466,18 +1093,7 @@ export function getIndexingDecision(
       ? resolvePaperDetail(input.rawPaperParam, papers)
       : { status: "not-found" as const };
 
-    if (lookup.status === "not-found") {
-      return buildResult({
-        indexable: false,
-        follow: true,
-        reason: "empty-results",
-        realCount: 0,
-        visibleCount: 0,
-        canonicalPath: null,
-      });
-    }
-
-    if (lookup.status === "withdrawn" || isWithdrawnPaper(lookup.paper)) {
+    if (lookup.status === "withdrawn" || (lookup.status !== "not-found" && isWithdrawnPaper(lookup.paper))) {
       return buildResult({
         indexable: false,
         follow: false,
@@ -488,7 +1104,7 @@ export function getIndexingDecision(
       });
     }
 
-    const isReal = lookup.paper.status === "Real";
+    const isReal = resolved.matchingRealCount > 0;
     // Under Step 4A, detail pages stay noindex even when Real and gate enabled.
     return buildResult({
       indexable: false,
@@ -500,144 +1116,15 @@ export function getIndexingDecision(
           : isReal
             ? "utility-page"
             : "sample-only",
-      realCount: isReal ? 1 : 0,
-      visibleCount: 1,
-      canonicalPath: lookup.canonicalPath,
     });
   }
 
-  // Resolve route identity and canonical path for non-detail routes.
-  let baseCleanPath: string | null = input.path ?? null;
-  let routeValid = true;
-  let matchingRealCount = publishedReal.length;
-  let matchingVisibleCount = visiblePapers.length;
-  const pathFilters: {
-    department?: string | null;
-    subject?: string | null;
-    exam?: ExamType | null;
-  } = {};
-
-  if (input.routeType === "home") {
-    baseCleanPath = "/";
-  } else if (input.routeType === "papers") {
-    baseCleanPath = "/papers";
-  } else if (input.routeType === "search") {
-    baseCleanPath = "/search";
-  } else if (input.routeType === "saved") {
-    baseCleanPath = "/saved";
-  } else if (input.routeType === "info") {
-    baseCleanPath = input.path ? normalizeCanonicalPath(input.path) : null;
-  } else if (input.routeType === "department") {
-    const dept = validateDepartmentParam(input.department);
-    if (!dept) {
-      routeValid = false;
-      baseCleanPath = null;
-      matchingRealCount = 0;
-      matchingVisibleCount = 0;
-    } else {
-      baseCleanPath = getDepartmentUrl(dept.slug);
-      pathFilters.department = dept.slug;
-      matchingRealCount = publishedReal.filter(
-        (p) => p.department === dept.slug,
-      ).length;
-      matchingVisibleCount = visiblePapers.filter(
-        (p) => p.department === dept.slug,
-      ).length;
-    }
-  } else if (input.routeType === "course") {
-    const relation = validateDeptCourseRelation(
-      input.department,
-      input.course,
-      papers,
-    );
-    if (!relation) {
-      routeValid = false;
-      baseCleanPath = null;
-      matchingRealCount = 0;
-      matchingVisibleCount = 0;
-    } else {
-      baseCleanPath = getDepartmentCourseUrl(
-        relation.department.slug,
-        relation.subject.slug,
-      );
-      pathFilters.department = relation.department.slug;
-      pathFilters.subject = relation.subject.slug;
-      matchingRealCount = publishedReal.filter(
-        (p) =>
-          p.department === relation.department.slug &&
-          p.courseSlug === relation.subject.slug,
-      ).length;
-      matchingVisibleCount = visiblePapers.filter(
-        (p) =>
-          p.department === relation.department.slug &&
-          p.courseSlug === relation.subject.slug,
-      ).length;
-    }
-  } else if (input.routeType === "course-exam") {
-    const relation = validateDeptCourseRelation(
-      input.department,
-      input.course,
-      papers,
-    );
-    const examType = validateExamParam(input.exam ?? null);
-    if (!relation || !examType) {
-      routeValid = false;
-      baseCleanPath = null;
-      matchingRealCount = 0;
-      matchingVisibleCount = 0;
-    } else {
-      baseCleanPath = getDepartmentCourseExamUrl(
-        relation.department.slug,
-        relation.subject.slug,
-        examType,
-      );
-      pathFilters.department = relation.department.slug;
-      pathFilters.subject = relation.subject.slug;
-      pathFilters.exam = examType;
-      matchingRealCount = publishedReal.filter(
-        (p) =>
-          p.department === relation.department.slug &&
-          p.courseSlug === relation.subject.slug &&
-          p.examType === examType,
-      ).length;
-      matchingVisibleCount = visiblePapers.filter(
-        (p) =>
-          p.department === relation.department.slug &&
-          p.courseSlug === relation.subject.slug &&
-          p.examType === examType,
-      ).length;
-    }
-  } else {
-    // Non-indexable archive views: semester, dept-exam, dept-exam-year
-    matchingRealCount = 0;
-    matchingVisibleCount = 0;
-    baseCleanPath = input.path ? normalizeCanonicalPath(input.path) : null;
-  }
-
-  // Compute canonical path safely (never canonicalize to an invalid route).
-  let canonicalPath: string | null = null;
-  if (routeValid && baseCleanPath !== null) {
-    if (ELIGIBLE_ROUTE_TYPES.has(input.routeType)) {
-      canonicalPath = resolveCollectionCanonicalPath(
-        baseCleanPath,
-        pathFilters,
-        query,
-        papers,
-      );
-    } else {
-      canonicalPath = baseCleanPath;
-    }
-  }
-
-  // Fail-closed gate evaluation.
+  // Fail-closed gate evaluation. Canonical URL is already resolved independently.
   if (!enabled) {
     return buildResult({
       indexable: false,
       follow: true,
       reason: "publication-disabled",
-      realCount: matchingRealCount,
-      visibleCount: matchingVisibleCount,
-      canonicalPath,
     });
   }
 
@@ -646,20 +1133,16 @@ export function getIndexingDecision(
       indexable: false,
       follow: true,
       reason: "no-real-papers",
-      realCount: 0,
-      visibleCount: matchingVisibleCount,
-      canonicalPath,
     });
   }
 
-  if (!routeValid) {
+  // Non-canonical route segment aliases (dept, course, course code, exam, casing)
+  // must never be indexed even when Real papers exist for the canonical destination.
+  if (resolved.isNonCanonicalAlias) {
     return buildResult({
       indexable: false,
       follow: true,
-      reason: "empty-results",
-      realCount: 0,
-      visibleCount: 0,
-      canonicalPath: null,
+      reason: "non-canonical-alias",
     });
   }
 
@@ -668,31 +1151,24 @@ export function getIndexingDecision(
       indexable: false,
       follow: true,
       reason: "utility-page",
-      realCount: matchingRealCount,
-      visibleCount: matchingVisibleCount,
-      canonicalPath,
     });
   }
 
-  if (query.hasAnyParam) {
+  if (resolved.hasQueryParams) {
     return buildResult({
       indexable: false,
       follow: true,
       reason: "filtered-results",
-      realCount: matchingRealCount,
-      visibleCount: matchingVisibleCount,
-      canonicalPath,
     });
   }
 
-  if (matchingRealCount < 1) {
+  if (resolved.matchingRealCount < 1) {
     return buildResult({
       indexable: false,
       follow: true,
-      reason: matchingVisibleCount > 0 ? "sample-only" : "empty-results",
+      reason:
+        resolved.matchingVisibleCount > 0 ? "sample-only" : "empty-results",
       realCount: 0,
-      visibleCount: matchingVisibleCount,
-      canonicalPath,
     });
   }
 
@@ -700,9 +1176,6 @@ export function getIndexingDecision(
     indexable: true,
     follow: true,
     reason: "eligible",
-    realCount: matchingRealCount,
-    visibleCount: matchingVisibleCount,
-    canonicalPath,
   });
 }
 
