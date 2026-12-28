@@ -609,7 +609,11 @@ describe("Sitemap and robots.txt policy", () => {
     assert.deepEqual(getSitemapEntries(disabledCfg), []);
     const disabledRobots = getRobotsTxtConfig(disabledCfg);
     assert.equal(disabledRobots.sitemap, undefined);
-    assert.deepEqual(disabledRobots.rules, { userAgent: "*", allow: "/" });
+    assert.deepEqual(disabledRobots.rules, {
+      userAgent: "*",
+      allow: "/",
+      disallow: "/api/",
+    });
 
     const sampleOnlyCfg: SeoPolicyConfig = {
       publicIndexingEnabled: "true",
@@ -680,7 +684,11 @@ describe("Sitemap and robots.txt policy", () => {
 
     const robots = getRobotsTxtConfig(launchConfig);
     assert.equal(robots.sitemap, `${SITE_ORIGIN}/sitemap.xml`);
-    assert.deepEqual(robots.rules, { userAgent: "*", allow: "/" });
+    assert.deepEqual(robots.rules, {
+      userAgent: "*",
+      allow: "/",
+      disallow: "/api/",
+    });
   });
 
   it("removes eligibility and sitemap entries when last Real paper is withdrawn or gate turns off", () => {

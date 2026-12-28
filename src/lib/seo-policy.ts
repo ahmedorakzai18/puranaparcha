@@ -1450,6 +1450,7 @@ export function getRobotsTxtConfig(
     rules: {
       userAgent: "*",
       allow: "/",
+      disallow: "/api/",
     },
   };
   if (isPublicationEnabled(config) && sitemapEntries.length > 0) {

@@ -38,6 +38,7 @@ try {
       path.join(repoRoot, "tests", "step5a2.test.ts"),
       path.join(repoRoot, "tests", "step5a21.test.ts"),
       path.join(repoRoot, "tests", "step5a3.test.ts"),
+      path.join(repoRoot, "tests", "step5a4.test.ts"),
     ],
     { cwd: repoRoot, stdio: "inherit" },
   );
@@ -56,9 +57,17 @@ try {
       path.join(outDir, "tests", "step5a2.test.js"),
       path.join(outDir, "tests", "step5a21.test.js"),
       path.join(outDir, "tests", "step5a3.test.js"),
+      path.join(outDir, "tests", "step5a4.test.js"),
     ];
+    const nodeModulesPath = path.join(repoRoot, "node_modules");
     const run = spawnSync(process.execPath, ["--test", ...testFiles], {
       cwd: repoRoot,
+      env: {
+        ...process.env,
+        NODE_PATH: process.env.NODE_PATH
+          ? `${nodeModulesPath}${path.delimiter}${process.env.NODE_PATH}`
+          : nodeModulesPath,
+      },
       stdio: "inherit",
     });
     exitCode = run.status ?? 1;
