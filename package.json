@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "validate:catalog": "node scripts/validate-catalog.mjs"
+    "validate:catalog": "node scripts/validate-catalog.mjs",
+    "r2:upload": "node scripts/r2-upload.mjs",
+    "r2:verify": "node scripts/r2-verify.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1197.0",
