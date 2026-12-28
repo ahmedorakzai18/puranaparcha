@@ -44,6 +44,26 @@ Public search-engine indexing is **disabled by default** in Step 4A.
   3. Rebuild and redeploy, then verify `robots.txt`, `sitemap.xml`, and clean vs filtered HTML responses (`noindex` on filtered/sort/pagination/tracking variants).
   4. Do not submit sitemaps or enable Search Console until the owner explicitly approves launch.
 
+## Catalog validation (Step 5A.3)
+
+Run the catalog validator before publishing or updating Real paper records in `src/data/papers/`:
+
+```bash
+npm run validate:catalog
+```
+
+- Uses the existing TypeScript compiler (`tsc`) via `scripts/validate-catalog.mjs` and core rules in `src/lib/catalog-validator.ts` (no extra packages).
+- Passes cleanly when zero Real papers exist (`0 Real paper records checked, 0 errors`).
+- Exits non-zero with per-record errors if any invariant fails:
+  - Missing required provenance or verification fields (`sourceType`, `collectedDate`, plus `cleanedBy`, `verifiedBy`, and `verifiedDate` for `Real` papers with available attachments) and `fieldConfidence` consistency.
+  - Duplicate `sha256` checksums or duplicate logical keys (`institute`, `department`, `courseCode`/`courseSlug`, `examType`, `year`, `academicTerm`, `section`, `teacher`, `variant`) without an explicit `variant` distinction (e.g. `"Makeup"`, `"Set A"`).
+  - Invalid `fileSizeBytes` (> 5 MiB / 5,242,880 bytes), invalid `pageCount`, or invalid `completeness`.
+  - Malformed `storageKey` or mismatch with record `department`, `course`, `year`, or `examType` tokens; malformed `sha256`; Real paper IDs outside `10001+` or duplicate IDs/slugs.
+  - `attachment.state === "available"` without `storageKeyVerified === true` and matching record-level `storageKey`, or any `Withdrawn` record with an available attachment.
+  - Email-like or phone-like personal data patterns in public free-text fields (`provenance.source`, `provenance.verification`, `fileStatus`, `sourceStatus`, `updatedStatus`, `title`, `topics`).
+  - Unknown `department` slugs, mismatched `REAL_PAPERS_BY_DEPARTMENT` bucket keys, malformed/non-canonical `courseSlug`, or `courseSlug` values mapped in catalog offerings (`SUBJECTS`) to a different department. (New courses not yet in `SAMPLE_PAPERS` remain allowed unless strict offering mode is requested.)
+- **Curator checklist:** Never include personal data (emails, phone numbers, roll numbers, or uploader contact details) in public free-text strings. Keep `withdrawnReason`, internal reviewer notes, and private R2 `storageKey` values strictly server-side.
+
 ## Roadmap
 
  Part 1: Setup & accounts
