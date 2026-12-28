@@ -6,14 +6,17 @@ import {
   buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import {
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 import PapersBrowser from "./papers-browser";
 
 export async function generateMetadata({
   searchParams,
 }: PageProps<"/papers">): Promise<Metadata> {
-  const config = getServerSeoConfig();
+  const config = getActiveSeoConfig();
   const queryParams = await searchParams;
   const decision = getIndexingDecision(
     { routeType: "papers", queryParams },
@@ -46,9 +49,10 @@ function BrowserFallback() {
 }
 
 export default function PapersPage() {
+  const activePapers = getActiveVisiblePublicPapers();
   return (
     <Suspense fallback={<BrowserFallback />}>
-      <PapersBrowser showDepartmentDirectory />
+      <PapersBrowser papers={activePapers} showDepartmentDirectory />
     </Suspense>
   );
 }

@@ -5,13 +5,13 @@ import { SITE_NAME } from "@/lib/catalog";
 import {
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import { getActiveSeoConfig } from "@/lib/server-catalog";
 import FeedbackForm from "./feedback-form";
 
 const pageDecision = getIndexingDecision(
   { routeType: "info", path: "/feedback" },
-  getServerSeoConfig(),
+  getActiveSeoConfig(),
 );
 
 export const metadata: Metadata = {

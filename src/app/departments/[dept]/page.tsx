@@ -18,8 +18,11 @@ import {
   buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import {
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 
 export function generateStaticParams() {
   return DEPARTMENTS.map((department) => ({ dept: department.slug }));
@@ -29,7 +32,8 @@ export async function generateMetadata({
   params,
   searchParams,
 }: PageProps<"/departments/[dept]">): Promise<Metadata> {
-  const config = getServerSeoConfig();
+  const config = getActiveSeoConfig();
+  const visiblePapers = getActiveVisiblePublicPapers();
   const { dept } = await params;
   const department = validateDepartmentParam(dept);
   if (!department) {
@@ -41,7 +45,7 @@ export async function generateMetadata({
   }
 
   const queryParams = await searchParams;
-  const papers = getPapersForDepartment(department.slug);
+  const papers = getPapersForDepartment(department.slug, visiblePapers);
   const decision = getIndexingDecision(
     {
       routeType: "department",
@@ -92,6 +96,7 @@ export default async function DepartmentPage({
     { name: department.name, path: deptPath },
   ]);
 
+  const activePapers = getActiveVisiblePublicPapers();
   return (
     <>
       <JsonLd data={breadcrumbJsonLd} />
@@ -99,6 +104,7 @@ export default async function DepartmentPage({
         fallback={<PapersLoadingSkeleton heading={`${department.name} Past Papers`} />}
       >
         <PapersBrowser
+          papers={activePapers}
           pathFilters={{ department: department.slug }}
           showSemesterLinks
         />

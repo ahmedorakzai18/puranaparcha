@@ -6,15 +6,12 @@ import {
   MonitoredEmailBox,
 } from "@/components/message-actions";
 import { CONTACT_EMAIL, SITE_NAME } from "@/lib/catalog";
-import {
-  getIndexingDecision,
-  getRobotsMetadata,
-  getServerSeoConfig,
-} from "@/lib/seo-policy";
+import { getIndexingDecision, getRobotsMetadata } from "@/lib/seo-policy";
+import { getActiveSeoConfig } from "@/lib/server-catalog";
 
 const pageDecision = getIndexingDecision(
   { routeType: "info", path: "/contact" },
-  getServerSeoConfig(),
+  getActiveSeoConfig(),
 );
 
 export const metadata: Metadata = {

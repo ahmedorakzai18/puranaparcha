@@ -17,11 +17,13 @@ import {
  * - Never log presigned URLs, account IDs, access keys, or secret keys.
  */
 
+/** Default presigned URL lifetime: 300s (5 minutes). */
 export const DEFAULT_PRESIGN_EXPIRES_SECONDS = 300;
 export const MAX_PRESIGN_EXPIRES_SECONDS = 600;
 export const MIN_PRESIGN_EXPIRES_SECONDS = 1;
 export const MAX_DOWNLOAD_FILENAME_LENGTH = 80;
 export const R2_RESPONSE_CONTENT_TYPE = "application/pdf";
+/** Matches the default 300s (5 minute) presigned URL lifetime. */
 export const R2_RESPONSE_CACHE_CONTROL = "private, max-age=300";
 
 const R2_ACCOUNT_ID_RE = /^[a-f0-9]{32}$/i;
@@ -217,12 +219,19 @@ export function normalizePresignExpiry(expiresInSeconds?: number): number {
   return Math.min(whole, MAX_PRESIGN_EXPIRES_SECONDS);
 }
 
-function isSafeSignedUrl(value: unknown): value is string {
+function isSafeSignedUrl(
+  value: unknown,
+  expectedAccountId: string,
+): value is string {
   if (typeof value !== "string" || value.length === 0) return false;
   if (CONTROL_CHAR_RE.test(value)) return false;
   try {
     const parsed = new URL(value);
-    return parsed.protocol === "https:" && Boolean(parsed.hostname);
+    const expectedHost = `${expectedAccountId.toLowerCase()}.r2.cloudflarestorage.com`;
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname.toLowerCase() === expectedHost
+    );
   } catch {
     return false;
   }
@@ -260,7 +269,7 @@ export async function presignPaperGetUrl(
   const signUrl = deps.signUrl ?? ((c, cmd, opts) => getSignedUrl(c, cmd, opts));
   const signedUrl = await signUrl(client, command, { expiresIn });
 
-  if (!isSafeSignedUrl(signedUrl)) {
+  if (!isSafeSignedUrl(signedUrl, config.accountId)) {
     throw new Error("Presigner returned an invalid URL");
   }
 
@@ -350,7 +359,23 @@ export function createPaperFileHandlers(deps: PaperFileRouteDeps) {
           Location: signedUrl,
         },
       });
-    } catch {
+    } catch (err) {
+      const errorName =
+        err instanceof Error
+          ? err.name
+          : typeof err === "object" &&
+              err !== null &&
+              "name" in err &&
+              typeof (err as { name?: unknown }).name === "string"
+            ? (err as { name: string }).name
+            : "UnknownError";
+      console.error(
+        JSON.stringify({
+          event: "r2_presign_error",
+          paperId: id,
+          errorName,
+        }),
+      );
       return serviceUnavailableResponse();
     }
   }

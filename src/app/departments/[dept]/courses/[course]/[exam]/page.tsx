@@ -24,20 +24,24 @@ import {
   buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import {
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 
 export function generateStaticParams() {
-  return getCourseExamStaticParams();
+  return getCourseExamStaticParams(getActiveVisiblePublicPapers());
 }
 
 export async function generateMetadata({
   params,
   searchParams,
 }: PageProps<"/departments/[dept]/courses/[course]/[exam]">): Promise<Metadata> {
-  const config = getServerSeoConfig();
+  const config = getActiveSeoConfig();
+  const visiblePapers = getActiveVisiblePublicPapers();
   const { dept, course, exam } = await params;
-  const relation = validateDeptCourseRelation(dept, course);
+  const relation = validateDeptCourseRelation(dept, course, visiblePapers);
   const examType = validateExamParam(exam);
   if (!relation || !examType) {
     const decision = getIndexingDecision({ routeType: "not-found" }, config);
@@ -46,7 +50,11 @@ export async function generateMetadata({
       robots: getRobotsMetadata(decision),
     };
   }
-  const found = getCourseBySlug(relation.department.slug, relation.subject.slug);
+  const found = getCourseBySlug(
+    relation.department.slug,
+    relation.subject.slug,
+    visiblePapers,
+  );
   if (!found) {
     const decision = getIndexingDecision({ routeType: "not-found" }, config);
     return {
@@ -101,13 +109,18 @@ export async function generateMetadata({
 export default async function CourseExamPage({
   params,
 }: PageProps<"/departments/[dept]/courses/[course]/[exam]">) {
+  const activePapers = getActiveVisiblePublicPapers();
   const { dept, course, exam } = await params;
-  const relation = validateDeptCourseRelation(dept, course);
+  const relation = validateDeptCourseRelation(dept, course, activePapers);
   const examType = validateExamParam(exam);
   if (!relation || !examType) {
     notFound();
   }
-  const found = getCourseBySlug(relation.department.slug, relation.subject.slug);
+  const found = getCourseBySlug(
+    relation.department.slug,
+    relation.subject.slug,
+    activePapers,
+  );
   if (!found) {
     notFound();
   }
@@ -152,6 +165,7 @@ export default async function CourseExamPage({
         fallback={<PapersLoadingSkeleton heading={`${heading} ${examType} Past Papers`} />}
       >
         <PapersBrowser
+          papers={activePapers}
           pathFilters={{
             department: relation.department.slug,
             subject: found.summary.courseSlug,

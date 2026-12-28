@@ -6,11 +6,14 @@ import {
   buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import {
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 import SearchClient from "./search-client";
 
-const searchSeoConfig = getServerSeoConfig();
+const searchSeoConfig = getActiveSeoConfig();
 const searchDecision = getIndexingDecision(
   { routeType: "search" },
   searchSeoConfig,
@@ -42,6 +45,7 @@ function SearchFallback() {
 }
 
 export default function SearchPage() {
+  const activePapers = getActiveVisiblePublicPapers();
   return (
     <div className="flex flex-col gap-5">
       <section className="flex flex-col gap-1.5 border-b border-rule pb-4">
@@ -56,7 +60,7 @@ export default function SearchPage() {
       </section>
 
       <Suspense fallback={<SearchFallback />}>
-        <SearchClient />
+        <SearchClient papers={activePapers} />
       </Suspense>
     </div>
   );

@@ -4,9 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import Breadcrumbs from "@/components/breadcrumbs";
 import { JsonLd, buildBreadcrumbJsonLd } from "@/components/json-ld";
 import PaperRow from "@/components/paper-row";
-import { REAL_PAPERS, getPublicRealPapers } from "@/data/papers";
 import {
-  SAMPLE_PAPERS,
   SITE_NAME,
   formatAcademicTerm,
   formatCourseHeading,
@@ -22,11 +20,9 @@ import {
   getRelatedPapers,
   getSemesterPath,
   getSemesterSlug,
-  getVisiblePapers,
   isValidSha256,
   resolveCanonicalTeacher,
   resolvePaperDetail,
-  toPublicPaper,
   type PublicPaper,
 } from "@/lib/catalog";
 import {
@@ -34,18 +30,21 @@ import {
   getCrossDepartmentSubjectUrl,
   getDepartmentCourseExamUrl,
 } from "@/lib/paper-routes";
-import { isR2Configured } from "@/lib/r2-storage";
 import {
   buildDetailMetadataCopy,
   buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import {
+  getActivePublicPapers,
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 import PaperActions from "./paper-actions";
 
 export function generateStaticParams() {
-  return getVisiblePapers(SAMPLE_PAPERS).map((paper) => ({
+  return getActiveVisiblePublicPapers().map((paper) => ({
     paper: getPaperRouteSegment(paper),
   }));
 }
@@ -53,11 +52,9 @@ export function generateStaticParams() {
 export async function generateMetadata({
   params,
 }: PageProps<"/papers/[paper]">): Promise<Metadata> {
-  const allPapers =
-    REAL_PAPERS.length > 0
-      ? [...SAMPLE_PAPERS, ...getPublicRealPapers(REAL_PAPERS)]
-      : SAMPLE_PAPERS;
-  const config = getServerSeoConfig(allPapers);
+  const allPapers = getActivePublicPapers();
+  const visiblePapers = getActiveVisiblePublicPapers();
+  const config = getActiveSeoConfig();
   const { paper: rawParam } = await params;
   const paper = getPaperByRouteParam(rawParam, allPapers);
   if (!paper) {
@@ -74,7 +71,7 @@ export async function generateMetadata({
   );
   const department = getDepartmentBySlug(paper.department);
   const copy = buildDetailMetadataCopy(paper, department?.name, {
-    allPapers: getVisiblePapers(allPapers),
+    allPapers: visiblePapers,
   });
 
   return {
@@ -98,14 +95,9 @@ export default async function PaperDetailPage({
   searchParams,
 }: PageProps<"/papers/[paper]">) {
   const { paper: rawParam } = await params;
-  const fileDeliveryEnabled = isR2Configured();
-  const publicRealPapers = getPublicRealPapers(REAL_PAPERS, {
-    fileDeliveryEnabled,
-  });
-  const lookup =
-    publicRealPapers.length > 0
-      ? resolvePaperDetail(rawParam, [...SAMPLE_PAPERS, ...publicRealPapers])
-      : resolvePaperDetail(rawParam);
+  const activePapers = getActivePublicPapers();
+  const visibleCatalog = getActiveVisiblePublicPapers();
+  const lookup = resolvePaperDetail(rawParam, activePapers);
   if (lookup.status === "not-found") {
     notFound();
   }
@@ -114,10 +106,7 @@ export default async function PaperDetailPage({
   }
 
   const { canonicalPath } = lookup;
-  const paper: PublicPaper =
-    "fileAccess" in lookup.paper && lookup.paper.fileAccess
-      ? (lookup.paper as PublicPaper)
-      : toPublicPaper(lookup.paper, { fileDeliveryEnabled });
+  const paper = lookup.paper as PublicPaper;
 
   const department = getDepartmentBySlug(paper.department);
   const departmentName = department?.name ?? paper.department;
@@ -128,7 +117,10 @@ export default async function PaperDetailPage({
     paper.courseSlug,
     paper.examType,
   );
-  const crossDeptSubjectUrl = getCrossDepartmentSubjectUrl(paper.courseSlug);
+  const crossDeptSubjectUrl = getCrossDepartmentSubjectUrl(
+    paper.courseSlug,
+    visibleCatalog,
+  );
   const semesterLabel = formatSemester(paper.semester);
   const semesterSlug = getSemesterSlug(paper.semester);
 
@@ -194,10 +186,6 @@ export default async function PaperDetailPage({
     paper.semester && paper.semester.trim() ? formatSemester(paper.semester) : null,
   ].filter(Boolean);
 
-  const visibleCatalog =
-    publicRealPapers.length > 0
-      ? getVisiblePapers([...SAMPLE_PAPERS, ...publicRealPapers])
-      : getVisiblePapers(SAMPLE_PAPERS);
   const otherDepartmentCount = new Set(
     visibleCatalog
       .filter(

@@ -732,6 +732,8 @@ export type SamplePaper = {
   topics: string[];
   /** Optional completeness indicator for Real paper records. */
   completeness?: PaperCompleteness;
+  /** Optional variant label distinguishing duplicate exam slots (e.g. "Makeup", "Set A"). */
+  variant?: string | null;
   /** Optional verified page count for Real paper records. */
   pageCount?: number | null;
   /** Optional PDF byte size for Real paper records. */
@@ -946,6 +948,9 @@ export function toPublicPaper(
   }
   if (paper.sha256 !== undefined) {
     base.sha256 = paper.sha256;
+  }
+  if (paper.variant !== undefined) {
+    base.variant = paper.variant;
   }
   return base;
 }
@@ -1659,14 +1664,20 @@ export function parseExamSegment(segment: string): ExamType | null {
   return null;
 }
 
-export function getPapersForDepartment(departmentSlug: string): SamplePaper[] {
-  return getVisiblePapers(SAMPLE_PAPERS).filter(
+export function getPapersForDepartment(
+  departmentSlug: string,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): SamplePaper[] {
+  return getVisiblePapers(papers).filter(
     (paper) => paper.department === departmentSlug,
   );
 }
 
-export function countPapersForDepartment(departmentSlug: string): number {
-  return getPapersForDepartment(departmentSlug).length;
+export function countPapersForDepartment(
+  departmentSlug: string,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): number {
+  return getPapersForDepartment(departmentSlug, papers).length;
 }
 
 const VALID_YEAR_RE = /^\d{4}$/;
@@ -1774,8 +1785,9 @@ export function computeCoverageCounts(papers: SamplePaper[]): CoverageCounts {
 export function getPapersForDepartmentAndSemester(
   departmentSlug: string,
   semesterLabel: string,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): SamplePaper[] {
-  return getPapersForDepartment(departmentSlug).filter(
+  return getPapersForDepartment(departmentSlug, papers).filter(
     (paper) => formatSemester(paper.semester) === semesterLabel,
   );
 }
@@ -1783,12 +1795,20 @@ export function getPapersForDepartmentAndSemester(
 export function countPapersForDepartmentAndSemester(
   departmentSlug: string,
   semesterLabel: string,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): number {
-  return getPapersForDepartmentAndSemester(departmentSlug, semesterLabel).length;
+  return getPapersForDepartmentAndSemester(
+    departmentSlug,
+    semesterLabel,
+    papers,
+  ).length;
 }
 
-export function getCoursesForDepartment(departmentSlug: string): CourseSummary[] {
-  const deptPapers = getPapersForDepartment(departmentSlug);
+export function getCoursesForDepartment(
+  departmentSlug: string,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): CourseSummary[] {
+  const deptPapers = getPapersForDepartment(departmentSlug, papers);
   const byCourse = new Map<string, SamplePaper[]>();
 
   for (const paper of deptPapers) {
@@ -1927,14 +1947,15 @@ export function getAllCourses(
 export function getCourseBySlug(
   departmentSlug: string,
   courseSlug: string,
+  papersSource: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): { summary: CourseSummary; papers: SamplePaper[] } | undefined {
   const normalized = courseSlug.trim().toLowerCase();
-  const courses = getCoursesForDepartment(departmentSlug);
+  const courses = getCoursesForDepartment(departmentSlug, papersSource);
   const summary = courses.find((c) => c.courseSlug === normalized);
   if (!summary) {
     return undefined;
   }
-  const papers = getVisiblePapers(SAMPLE_PAPERS)
+  const papers = getVisiblePapers(papersSource)
     .filter(
       (p) => p.department === departmentSlug && p.courseSlug === summary.courseSlug,
     )
@@ -2276,7 +2297,11 @@ export function computeArchiveCoverage(
     allSemesters.add(formatSemester(paper.semester));
     allExams.add(paper.examType);
     allYears.push(paper.year);
-    if (hasAttachedFile(paper)) attachedFileCount += 1;
+    const hasDownloadableFile =
+      "fileAccess" in paper && paper.fileAccess !== undefined
+        ? getValidatedPaperFileAccess(paper as PublicPaper) !== null
+        : hasAttachedFile(paper);
+    if (hasDownloadableFile) attachedFileCount += 1;
   }
 
   const populatedDepartments: DepartmentCoverageSummary[] = [];
@@ -2420,7 +2445,7 @@ export function describeArchiveCoverage(
     ? " No PDF files, verified sources, or solutions are attached yet."
     : coverage.attachedFileCount === 0
       ? " No downloadable files are attached yet."
-      : ` ${pluralizeCount(coverage.attachedFileCount, "listing has", "listings have")} a recorded file reference.`;
+      : ` ${pluralizeCount(coverage.attachedFileCount, "listing has", "listings have")} a downloadable PDF.`;
 
   let headline: string;
   let body: string;
@@ -2562,11 +2587,16 @@ export type ClosestMatch = {
   score: number;
 };
 
-export function findClosestMatches(rawQuery: string, limit = 5): ClosestMatch[] {
+export function findClosestMatches(
+  rawQuery: string,
+  limit = 5,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): ClosestMatch[] {
   const query = rawQuery.trim().toLowerCase().replace(/[-_/]+/g, " ");
   if (!query) {
     return [];
   }
+  const visiblePapers = getVisiblePapers(papers);
   const tokens = query.split(/\s+/).filter(Boolean);
   const normalizedCodeQuery = normalizeCourseCode(rawQuery);
   const candidates: ClosestMatch[] = [];
@@ -2592,18 +2622,18 @@ export function findClosestMatches(rawQuery: string, limit = 5): ClosestMatch[] 
     }
     const maxAllowed = Math.max(3, Math.floor(query.length * 0.45));
     if (best <= maxAllowed) {
-      const count = countPapersForDepartment(dept.slug);
+      const deptPapers = visiblePapers.filter((p) => p.department === dept.slug);
       candidates.push({
         kind: "department",
         label: dept.name,
-        meta: count > 0 ? `${count} sample` : "0 papers",
+        meta: formatShortCountLabel(deptPapers),
         href: getDepartmentPath(dept.slug),
         score: best,
       });
     }
   }
 
-  for (const course of getAllCourses()) {
+  for (const course of getAllCourses(visiblePapers)) {
     const terms = [
       course.course.toLowerCase(),
       course.courseSlug.replace(/-/g, " "),
@@ -2635,17 +2665,22 @@ export function findClosestMatches(rawQuery: string, limit = 5): ClosestMatch[] 
     }
     const maxAllowed = Math.max(3, Math.floor(query.length * 0.45));
     if (best <= maxAllowed) {
+      const coursePapers = visiblePapers.filter(
+        (p) =>
+          p.department === course.department &&
+          p.courseSlug === course.courseSlug,
+      );
       candidates.push({
         kind: "course",
         label: course.course,
-        meta: `${course.count} sample`,
+        meta: formatShortCountLabel(coursePapers),
         href: getCoursePath(course.department, course.courseSlug),
         score: best,
       });
     }
   }
 
-  for (const paper of getVisiblePapers(SAMPLE_PAPERS)) {
+  for (const paper of visiblePapers) {
     const title = paper.title.toLowerCase();
     const matchedTopic = paper.topics.some(
       (topic) => topic.includes(query) || editDistance(query, topic) <= 2,

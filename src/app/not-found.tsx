@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import { SITE_NAME } from "@/lib/catalog";
+import { getIndexingDecision, getRobotsMetadata } from "@/lib/seo-policy";
 import {
-  getIndexingDecision,
-  getRobotsMetadata,
-  getServerSeoConfig,
-} from "@/lib/seo-policy";
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 import NotFoundClient from "./not-found-client";
 
 const notFoundDecision = getIndexingDecision(
   { routeType: "not-found" },
-  getServerSeoConfig(),
+  getActiveSeoConfig(),
 );
 
 export const metadata: Metadata = {
@@ -18,5 +18,6 @@ export const metadata: Metadata = {
 };
 
 export default function NotFound() {
-  return <NotFoundClient />;
+  const activePapers = getActiveVisiblePublicPapers();
+  return <NotFoundClient papers={activePapers} />;
 }

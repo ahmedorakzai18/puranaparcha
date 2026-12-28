@@ -23,18 +23,22 @@ import {
   buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import {
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 
 export function generateStaticParams() {
-  return getDepartmentExamYearStaticParams();
+  return getDepartmentExamYearStaticParams(getActiveVisiblePublicPapers());
 }
 
 export async function generateMetadata({
   params,
   searchParams,
 }: PageProps<"/departments/[dept]/[exam]/[year]">): Promise<Metadata> {
-  const config = getServerSeoConfig();
+  const config = getActiveSeoConfig();
+  const visiblePapers = getActiveVisiblePublicPapers();
   const { dept, exam, year } = await params;
   const department = validateDepartmentParam(dept);
   const examType = validateExamParam(exam);
@@ -48,7 +52,7 @@ export async function generateMetadata({
   }
 
   const queryParams = await searchParams;
-  const matchingPapers = getPapersForDepartment(department.slug).filter(
+  const matchingPapers = getPapersForDepartment(department.slug, visiblePapers).filter(
     (p) => p.examType === examType && p.year === numericYear,
   );
   const decision = getIndexingDecision(
@@ -125,6 +129,7 @@ export default async function DepartmentExamYearPage({
     { name: String(numericYear), path: canonicalPath },
   ]);
 
+  const activePapers = getActiveVisiblePublicPapers();
   return (
     <>
       <JsonLd data={breadcrumbJsonLd} />
@@ -136,6 +141,7 @@ export default async function DepartmentExamYearPage({
         }
       >
         <PapersBrowser
+          papers={activePapers}
           pathFilters={{
             department: department.slug,
             exam: examType,

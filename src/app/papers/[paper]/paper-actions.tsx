@@ -118,7 +118,12 @@ export default function PaperActions({ paper }: PaperActionsProps) {
         await navigator.share({ title: paperTitle, url: shareUrl });
         return;
       } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") {
+        const isAbortError =
+          typeof err === "object" &&
+          err !== null &&
+          "name" in err &&
+          (err as { name?: unknown }).name === "AbortError";
+        if (isAbortError) {
           return;
         }
         // Non-abort error: fall through to clipboard copy.

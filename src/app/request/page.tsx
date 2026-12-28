@@ -6,13 +6,13 @@ import { SITE_NAME } from "@/lib/catalog";
 import {
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import { getActiveSeoConfig } from "@/lib/server-catalog";
 import RequestForm from "./request-form";
 
 const pageDecision = getIndexingDecision(
   { routeType: "info", path: "/request" },
-  getServerSeoConfig(),
+  getActiveSeoConfig(),
 );
 
 export const metadata: Metadata = {

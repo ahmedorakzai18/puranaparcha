@@ -29,6 +29,7 @@ import {
   getVisiblePapers,
   getYearRangeLabel,
   type ExamType,
+  type PublicPaper,
   type SamplePaper,
 } from "@/lib/catalog";
 import {
@@ -59,6 +60,7 @@ import {
 import { PAGE_SIZE, scorePaperForQuery, type SearchSort } from "@/lib/search";
 
 type PapersBrowserProps = {
+  papers?: readonly PublicPaper[];
   pathFilters?: PathFilterInput;
   pageSize?: number;
   showDepartmentDirectory?: boolean;
@@ -98,6 +100,7 @@ function formatInvalidFilterLabel(item: InvalidQueryFilter): string {
 }
 
 export default function PapersBrowser({
+  papers,
   pathFilters = {},
   pageSize = PAGE_SIZE,
   showDepartmentDirectory = false,
@@ -116,7 +119,10 @@ export default function PapersBrowser({
   const teacherSelectId = `${baseId}-teacher`;
   const sortSelectId = `${baseId}-sort`;
 
-  const visiblePapers = useMemo(() => getVisiblePapers(SAMPLE_PAPERS), []);
+  const visiblePapers = useMemo(
+    () => getVisiblePapers(papers ?? SAMPLE_PAPERS),
+    [papers],
+  );
 
   const parsed = useMemo(
     () => parseResultsRoute(pathFilters, searchParams, visiblePapers),

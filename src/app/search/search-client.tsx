@@ -21,7 +21,9 @@ import {
   getDidYouMeanSuggestions,
   getPaperStatusCounts,
   getPapersForDepartment,
+  getVisiblePapers,
   validateSubjectValue,
+  type PublicPaper,
 } from "@/lib/catalog";
 import { buildNormalizedPageUrl } from "@/lib/paper-routes";
 import {
@@ -86,7 +88,13 @@ function buildSearchHrefPreservingInvalid(
   return qs ? `/search?${qs}` : "/search";
 }
 
-export default function SearchClient() {
+type SearchClientProps = {
+  papers?: readonly PublicPaper[];
+};
+
+export default function SearchClient({ papers }: SearchClientProps) {
+  const activePapers = papers ?? SAMPLE_PAPERS;
+  const visiblePapers = getVisiblePapers(activePapers);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -97,8 +105,8 @@ export default function SearchClient() {
   const invalidKeySet = new Set<InvalidSearchFilterKey>(
     invalidFilters.map((item) => item.key),
   );
-  const result = runSearch(filters);
-  const archiveCounts = getPaperStatusCounts(SAMPLE_PAPERS);
+  const result = runSearch(filters, visiblePapers);
+  const archiveCounts = getPaperStatusCounts(visiblePapers);
   const resultCounts = getPaperStatusCounts(result.items);
   const totalSummaryPhrase =
     result.total === result.items.length
@@ -173,6 +181,7 @@ export default function SearchClient() {
   const autocomplete = getAutocompleteSuggestions(inputValue, {
     idPrefix: "search-ac",
     maxPapers: 5,
+    papers: visiblePapers,
   });
   const activeSuggestion =
     activeIndex >= 0 && activeIndex < autocomplete.flatItems.length
@@ -315,7 +324,7 @@ export default function SearchClient() {
   }
   for (const course of filters.course) {
     if (invalidKeySet.has("subject")) continue;
-    const subjectName = validateSubjectValue(course)?.name ?? course;
+    const subjectName = validateSubjectValue(course, visiblePapers)?.name ?? course;
     activeChips.push({
       key: `course-${course}`,
       label: `Subject: ${subjectName}`,
@@ -370,7 +379,7 @@ export default function SearchClient() {
 
   const didYouMean =
     result.total === 0 && filters.q
-      ? getDidYouMeanSuggestions(filters.q, 4)
+      ? getDidYouMeanSuggestions(filters.q, 4, visiblePapers)
       : [];
 
   const highlightTerm = result.appliedCorrection ?? filters.q;
@@ -902,7 +911,10 @@ export default function SearchClient() {
               </h2>
               <ul className="divide-y divide-rule border border-rule bg-surface">
                 {result.matchingDepartments.map((dept) => {
-                  const deptPapers = getPapersForDepartment(dept.slug);
+                  const deptPapers = getPapersForDepartment(
+                    dept.slug,
+                    visiblePapers,
+                  );
                   return (
                     <li key={dept.slug}>
                       <Link

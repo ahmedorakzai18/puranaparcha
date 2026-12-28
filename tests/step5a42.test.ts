@@ -648,11 +648,16 @@ describe("Step 5A.4.2: Markup, link safety, SW, saved-papers, and boundary check
       "utf8",
     );
 
-    // PublicPaper-only prop contract
+    // PublicPaper-only prop contract via server-catalog selector
+    const serverCatalogSource = fs.readFileSync(
+      path.join(repoRoot, "src", "lib", "server-catalog.ts"),
+      "utf8",
+    );
     assert.match(actionsSource, /type PaperActionsProps\s*=\s*\{\s*paper:\s*PublicPaper;\s*\}/);
     assert.match(pageSource, /<PaperActions\s+paper=\{paper\}\s*\/>/);
-    assert.match(pageSource, /isR2Configured\(\)/);
-    assert.match(pageSource, /getPublicRealPapers\(REAL_PAPERS,\s*\{\s*fileDeliveryEnabled,?\s*\}\)/);
+    assert.match(pageSource, /getActivePublicPapers\(\)/);
+    assert.match(serverCatalogSource, /isR2Configured\(\)/);
+    assert.match(serverCatalogSource, /getPublicRealPapers\(realRecords,\s*\{\s*fileDeliveryEnabled,?\s*\}\)/);
 
     // Link safety: regex gate + plain <a> + exact rel/target + no download attr
     assert.equal(actionsSource.includes("getValidatedPaperFileAccess(paper)"), true);

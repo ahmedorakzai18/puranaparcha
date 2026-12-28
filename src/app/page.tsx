@@ -6,7 +6,6 @@ import HomeFilterCard from "@/components/home-filter-card";
 import {
   DEPARTMENTS,
   INDEPENDENCE_NOTICE,
-  SAMPLE_PAPERS,
   SITE_NAME,
   computeArchiveCoverage,
   describeArchiveCoverage,
@@ -16,7 +15,6 @@ import {
   getDepartmentRowStatusNote,
   getPaperStatusCounts,
   getPapersForDepartment,
-  getVisiblePapers,
 } from "@/lib/catalog";
 import {
   buildHomeMetadataDescription,
@@ -24,14 +22,17 @@ import {
   buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
   isPublicationEnabled,
 } from "@/lib/seo-policy";
+import {
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 
 export async function generateMetadata({
   searchParams,
 }: PageProps<"/">): Promise<Metadata> {
-  const config = getServerSeoConfig();
+  const config = getActiveSeoConfig();
   const queryParams = isPublicationEnabled(config) ? await searchParams : null;
   const decision = getIndexingDecision(
     { routeType: "home", queryParams },
@@ -61,9 +62,9 @@ async function DynamicMetadataMarker() {
 }
 
 export default function Home() {
-  const publicationEnabled = isPublicationEnabled(getServerSeoConfig());
-  const visiblePapers = getVisiblePapers(SAMPLE_PAPERS);
-  const coverage = computeArchiveCoverage(SAMPLE_PAPERS, DEPARTMENTS);
+  const publicationEnabled = isPublicationEnabled(getActiveSeoConfig());
+  const visiblePapers = getActiveVisiblePublicPapers();
+  const coverage = computeArchiveCoverage(visiblePapers, DEPARTMENTS);
   const coverageCopy = describeArchiveCoverage(coverage);
   const counts = getPaperStatusCounts(visiblePapers);
   const availabilitySummary = formatAvailabilitySummary(counts);
@@ -112,7 +113,7 @@ export default function Home() {
         </div>
       </section>
 
-      <HomeFilterCard />
+      <HomeFilterCard papers={visiblePapers} />
 
       <section
         aria-labelledby="guided-browse-heading"
@@ -178,7 +179,10 @@ export default function Home() {
 
           <ul className="divide-y divide-rule border border-rule bg-surface">
             {DEPARTMENTS.map((department) => {
-              const deptPapers = getPapersForDepartment(department.slug);
+              const deptPapers = getPapersForDepartment(
+                department.slug,
+                visiblePapers,
+              );
               const deptCounts = getPaperStatusCounts(deptPapers);
               const hasListings = deptCounts.visible > 0;
               const statusNote = getDepartmentRowStatusNote(deptPapers);

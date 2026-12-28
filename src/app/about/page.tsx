@@ -8,21 +8,20 @@ import {
   GITHUB_REPO_URL,
   INDEPENDENCE_NOTICE,
   LIVE_URL,
-  SAMPLE_PAPERS,
   SITE_NAME,
   SITE_TAGLINE,
   computeArchiveCoverage,
   describeArchiveCoverage,
 } from "@/lib/catalog";
+import { getIndexingDecision, getRobotsMetadata } from "@/lib/seo-policy";
 import {
-  getIndexingDecision,
-  getRobotsMetadata,
-  getServerSeoConfig,
-} from "@/lib/seo-policy";
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 
 const pageDecision = getIndexingDecision(
   { routeType: "info", path: "/about" },
-  getServerSeoConfig(),
+  getActiveSeoConfig(),
 );
 
 export const metadata: Metadata = {
@@ -36,7 +35,7 @@ export const metadata: Metadata = {
 
 export default function AboutPage() {
   const coverageCopy = describeArchiveCoverage(
-    computeArchiveCoverage(SAMPLE_PAPERS, DEPARTMENTS),
+    computeArchiveCoverage(getActiveVisiblePublicPapers(), DEPARTMENTS),
   );
   return (
     <article className="flex flex-col gap-6">

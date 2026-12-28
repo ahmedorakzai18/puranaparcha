@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
-import { getRobotsTxtConfig, getServerSeoConfig } from "@/lib/seo-policy";
+import { getRobotsTxtConfig } from "@/lib/seo-policy";
+import { getActiveSeoConfig } from "@/lib/server-catalog";
 
 export default function robots(): MetadataRoute.Robots {
-  return getRobotsTxtConfig(getServerSeoConfig());
+  return getRobotsTxtConfig(getActiveSeoConfig());
 }

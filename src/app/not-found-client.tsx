@@ -6,9 +6,11 @@ import { useEffect } from "react";
 import { track } from "@/lib/analytics";
 import {
   DEPARTMENTS,
-  countPapersForDepartment,
   findClosestMatches,
+  formatShortCountLabel,
   getDepartmentPath,
+  getPapersForDepartment,
+  type PublicPaper,
 } from "@/lib/catalog";
 
 function extractQueryFromPath(pathname: string): string {
@@ -28,11 +30,15 @@ function extractQueryFromPath(pathname: string): string {
   return cleaned;
 }
 
-export default function NotFoundClient() {
+type NotFoundClientProps = {
+  papers?: readonly PublicPaper[];
+};
+
+export default function NotFoundClient({ papers }: NotFoundClientProps) {
   const pathname = usePathname() ?? "";
   const suggestedQuery = extractQueryFromPath(pathname);
   const closestMatches = suggestedQuery
-    ? findClosestMatches(suggestedQuery, 5)
+    ? findClosestMatches(suggestedQuery, 5, papers)
     : [];
 
   useEffect(() => {
@@ -153,7 +159,7 @@ export default function NotFoundClient() {
         </h2>
         <ul className="grid grid-cols-1 gap-px border border-rule bg-rule sm:grid-cols-2 lg:grid-cols-3">
           {DEPARTMENTS.map((dept) => {
-            const count = countPapersForDepartment(dept.slug);
+            const deptPapers = getPapersForDepartment(dept.slug, papers);
             return (
               <li key={dept.slug} className="bg-surface">
                 <Link
@@ -162,7 +168,7 @@ export default function NotFoundClient() {
                 >
                   <span className="min-w-0 truncate">{dept.name}</span>
                   <span className="shrink-0 text-xs tabular-nums text-ink-muted">
-                    {count > 0 ? `${count} sample` : "0"}
+                    {formatShortCountLabel(deptPapers)}
                   </span>
                 </Link>
               </li>

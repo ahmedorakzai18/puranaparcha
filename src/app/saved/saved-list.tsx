@@ -13,6 +13,7 @@ import {
   getPaperPath,
   getPaperStatusCounts,
   getVisiblePapers,
+  type PublicPaper,
 } from "@/lib/catalog";
 import { useSavedPaperIds } from "@/lib/saved-papers";
 
@@ -23,7 +24,9 @@ type UndoState =
   | { kind: "all"; ids: string[] }
   | null;
 
-const POPULAR_COURSES = getAllCourses();
+type SavedListProps = {
+  papers?: readonly PublicPaper[];
+};
 
 function subscribeOnline(callback: () => void) {
   window.addEventListener("offline", callback);
@@ -34,7 +37,7 @@ function subscribeOnline(callback: () => void) {
   };
 }
 
-export default function SavedList() {
+export default function SavedList({ papers }: SavedListProps) {
   const {
     savedIds,
     isHydrated,
@@ -60,11 +63,15 @@ export default function SavedList() {
     );
   }
 
-  const visiblePapers = getVisiblePapers(SAMPLE_PAPERS);
+  const visiblePapers = getVisiblePapers(papers ?? SAMPLE_PAPERS);
+  const popularCourses = getAllCourses(visiblePapers);
   const archiveCounts = getPaperStatusCounts(visiblePapers);
+  const visibleById = new Map(visiblePapers.map((paper) => [paper.id, paper]));
   const savedPapers = savedIds
-    .map((id) => visiblePapers.find((paper) => paper.id === id))
-    .filter((paper) => paper !== undefined);
+    .map((id) => visibleById.get(id))
+    .filter((paper): paper is NonNullable<typeof paper> => paper !== undefined);
+  const unavailableIds = savedIds.filter((id) => !visibleById.has(id));
+  const totalSavedCount = savedPapers.length + unavailableIds.length;
 
   const sortedPapers = [...savedPapers].sort((a, b) => {
     if (sortBy === "year") {
@@ -147,7 +154,7 @@ export default function SavedList() {
         </div>
       )}
 
-      {savedPapers.length === 0 ? (
+      {totalSavedCount === 0 ? (
         <div className="flex flex-col gap-5">
           <div className="flex flex-col items-start gap-4 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5 sm:py-7">
             <div className="flex flex-col gap-1">
@@ -176,7 +183,7 @@ export default function SavedList() {
             </div>
           </div>
 
-          {POPULAR_COURSES.length > 0 && (
+          {popularCourses.length > 0 && (
             <section
               aria-labelledby="saved-sample-subjects-heading"
               className="flex flex-col gap-2.5"
@@ -195,7 +202,7 @@ export default function SavedList() {
                 </span>
               </div>
               <ul className="divide-y divide-rule border border-rule bg-surface">
-                {POPULAR_COURSES.map((course) => {
+                {popularCourses.map((course) => {
                   const deptName =
                     getDepartmentBySlug(course.department)?.name ??
                     course.department;
@@ -242,9 +249,9 @@ export default function SavedList() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-ink-secondary">
               <span className="font-semibold tabular-nums text-ink">
-                {savedPapers.length}
+                {totalSavedCount}
               </span>{" "}
-              {savedPapers.length === 1 ? "saved listing" : "saved listings"} on
+              {totalSavedCount === 1 ? "saved listing" : "saved listings"} on
               this device.
             </p>
 
@@ -349,6 +356,40 @@ export default function SavedList() {
                 </li>
               );
             })}
+            {unavailableIds.map((retiredId) => (
+              <li
+                key={`unavailable-${retiredId}`}
+                className="flex flex-col gap-3 bg-surface-subtle px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+              >
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium text-ink">
+                      Listing no longer available
+                    </span>
+                    <span className="rounded-full border border-rule-strong bg-surface px-2 py-0.5 text-[11px] font-semibold tracking-wide text-ink-secondary">
+                      UNAVAILABLE
+                    </span>
+                  </div>
+                  <p className="text-xs text-ink-muted break-words">
+                    Saved ID #{retiredId} was retired or withdrawn from the
+                    current archive.
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleRemove(retiredId, `Listing #${retiredId}`)
+                    }
+                    aria-label={`Remove unavailable listing #${retiredId} from saved papers`}
+                    className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-surface px-3 text-xs font-medium whitespace-nowrap text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
           </ul>
         </>
       )}

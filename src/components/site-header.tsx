@@ -12,7 +12,7 @@ import {
 import ThemeToggle from "@/app/theme-toggle";
 import HeaderSearchPanel from "@/components/header-search-panel";
 import { track } from "@/lib/analytics";
-import { SITE_NAME } from "@/lib/catalog";
+import { SITE_NAME, type PublicPaper } from "@/lib/catalog";
 
 type NavItem = {
   label: string;
@@ -58,7 +58,11 @@ type OpenPanelState =
   | { kind: "search"; pathname: string }
   | null;
 
-export default function SiteHeader() {
+type SiteHeaderProps = {
+  papers?: readonly PublicPaper[];
+};
+
+export default function SiteHeader({ papers }: SiteHeaderProps) {
   const pathname = usePathname();
   const isHome = pathname === "/";
 
@@ -398,6 +402,7 @@ export default function SiteHeader() {
             id="header-search-panel"
             onClose={closeSearchPanel}
             autoFocusInput
+            papers={papers}
           />
         </div>
       )}

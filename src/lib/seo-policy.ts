@@ -446,6 +446,13 @@ function getDetailDistinguisher(
     );
     if (codeUnique) return paper.courseCode;
   }
+  if (paper.variant && paper.variant.trim()) {
+    const variant = paper.variant.trim();
+    const variantUnique = visiblePeers.every(
+      (p) => (p.variant?.trim() ?? "") !== variant,
+    );
+    if (variantUnique) return variant;
+  }
   if (paper.academicTerm && paper.academicTerm.trim()) {
     const term = paper.academicTerm.trim();
     const termUnique = visiblePeers.every(

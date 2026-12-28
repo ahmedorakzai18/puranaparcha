@@ -3,13 +3,13 @@ import { SITE_NAME } from "@/lib/catalog";
 import {
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import { getActiveSeoConfig } from "@/lib/server-catalog";
 import OfflineClient from "./offline-client";
 
 const offlineDecision = getIndexingDecision(
   { routeType: "offline" },
-  getServerSeoConfig(),
+  getActiveSeoConfig(),
 );
 
 export const metadata: Metadata = {

@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent,
 } from "react";
-import { type ExamType } from "@/lib/catalog";
+import { type ExamType, type PublicPaper } from "@/lib/catalog";
 import {
   getCascadingFilterOptions,
   getMatchSummary,
@@ -28,8 +28,9 @@ import {
 function pruneIncompatible(
   next: FilterSelection,
   changed: keyof FilterSelection,
+  papers?: readonly PublicPaper[],
 ): FilterSelection {
-  if (getMatchSummary(next).count > 0) return next;
+  if (getMatchSummary(next, papers).count > 0) return next;
   const result: FilterSelection = { ...next };
   const order: (keyof FilterSelection)[] = [
     "teacher",
@@ -42,7 +43,7 @@ function pruneIncompatible(
     if (key === changed) continue;
     if (result[key] !== null && result[key] !== undefined) {
       result[key] = null;
-      if (getMatchSummary(result).count > 0) break;
+      if (getMatchSummary(result, papers).count > 0) break;
     }
   }
   return result;
@@ -57,7 +58,11 @@ function formatSubjectOptionLabel(subject: {
     : subject.name;
 }
 
-export default function HomeFilterCard() {
+type HomeFilterCardProps = {
+  papers?: readonly PublicPaper[];
+};
+
+export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   const router = useRouter();
   const baseId = useId();
   const deptId = `${baseId}-department`;
@@ -85,10 +90,13 @@ export default function HomeFilterCard() {
   const comboboxWrapperRef = useRef<HTMLDivElement | null>(null);
 
   const options = useMemo(
-    () => getCascadingFilterOptions(selection),
-    [selection],
+    () => getCascadingFilterOptions(selection, papers),
+    [selection, papers],
   );
-  const matchSummary = useMemo(() => getMatchSummary(selection), [selection]);
+  const matchSummary = useMemo(
+    () => getMatchSummary(selection, papers),
+    [selection, papers],
+  );
 
   const hasActiveFilter = hasAnyHomeFilter(selection);
 
@@ -124,7 +132,7 @@ export default function HomeFilterCard() {
 
   const subjectResults = useMemo(() => {
     const query = subjectInput ?? "";
-    const raw = lookupSubjects(query);
+    const raw = lookupSubjects(query, papers);
     const enriched = raw.map((item) => {
       const count = subjectCountMap.get(item.subject.slug) ?? 0;
       return {
@@ -141,7 +149,7 @@ export default function HomeFilterCard() {
       });
     }
     return enriched;
-  }, [subjectInput, subjectCountMap]);
+  }, [subjectInput, subjectCountMap, papers]);
 
   // Only show teachers recorded in the current subject/filter scope (+ "Unidentified" if in data).
   const visibleTeachers = useMemo(() => {
@@ -158,6 +166,7 @@ export default function HomeFilterCard() {
     const next = pruneIncompatible(
       { ...selection, department: value || null },
       "department",
+      papers,
     );
     if (!next.subject) setSubjectInput(null);
     updateSelection(next);
@@ -167,20 +176,21 @@ export default function HomeFilterCard() {
     const next = pruneIncompatible(
       { ...selection, semester: value || null },
       "semester",
+      papers,
     );
     if (!next.subject) setSubjectInput(null);
     updateSelection(next);
   }
 
   function handleSelectSubject(slug: string) {
-    const autoFill = getSubjectAutoFill(slug);
+    const autoFill = getSubjectAutoFill(slug, papers);
     const nextBase: FilterSelection = {
       ...selection,
       subject: slug,
       department: autoFill?.department ?? selection.department,
       semester: autoFill?.semester ?? selection.semester,
     };
-    const next = pruneIncompatible(nextBase, "subject");
+    const next = pruneIncompatible(nextBase, "subject", papers);
     setSubjectInput(null);
     setIsSubjectOpen(false);
     setActiveSubjectIndex(-1);
@@ -260,17 +270,21 @@ export default function HomeFilterCard() {
   function handleExamChange(value: string) {
     const exam: ExamType | null =
       value === "Midterm" || value === "Final" ? value : null;
-    updateSelection(pruneIncompatible({ ...selection, exam }, "exam"));
+    updateSelection(pruneIncompatible({ ...selection, exam }, "exam", papers));
   }
 
   function handleYearChange(value: string) {
     const year = /^\d{4}$/.test(value) ? Number(value) : null;
-    updateSelection(pruneIncompatible({ ...selection, year }, "year"));
+    updateSelection(pruneIncompatible({ ...selection, year }, "year", papers));
   }
 
   function handleTeacherChange(value: string) {
     updateSelection(
-      pruneIncompatible({ ...selection, teacher: value || null }, "teacher"),
+      pruneIncompatible(
+        { ...selection, teacher: value || null },
+        "teacher",
+        papers,
+      ),
     );
   }
 
@@ -287,7 +301,7 @@ export default function HomeFilterCard() {
       router.push(matchSummary.singleMatchPath);
       return;
     }
-    router.push(buildResultsUrl(selection));
+    router.push(buildResultsUrl(selection, papers));
   }
 
   const countLabel =

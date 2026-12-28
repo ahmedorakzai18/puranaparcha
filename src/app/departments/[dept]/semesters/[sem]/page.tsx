@@ -22,8 +22,11 @@ import {
   buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import {
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 
 export function generateStaticParams() {
   const params: Array<{ dept: string; sem: string }> = [];
@@ -39,7 +42,8 @@ export async function generateMetadata({
   params,
   searchParams,
 }: PageProps<"/departments/[dept]/semesters/[sem]">): Promise<Metadata> {
-  const config = getServerSeoConfig();
+  const config = getActiveSeoConfig();
+  const visiblePapers = getActiveVisiblePublicPapers();
   const { dept, sem } = await params;
   const department = validateDepartmentParam(dept);
   const semester = validateSemesterSlugParam(sem);
@@ -55,6 +59,7 @@ export async function generateMetadata({
   const papers = getPapersForDepartmentAndSemester(
     department.slug,
     semester.label,
+    visiblePapers,
   );
   const decision = getIndexingDecision(
     {
@@ -113,6 +118,7 @@ export default async function DepartmentSemesterPage({
     { name: semester.label, path: canonicalPath },
   ]);
 
+  const activePapers = getActiveVisiblePublicPapers();
   return (
     <>
       <JsonLd data={breadcrumbJsonLd} />
@@ -124,6 +130,7 @@ export default async function DepartmentSemesterPage({
         }
       >
         <PapersBrowser
+          papers={activePapers}
           pathFilters={{
             department: department.slug,
             semester: semester.label,

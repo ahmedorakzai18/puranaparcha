@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
-import { getServerSeoConfig, getSitemapEntries } from "@/lib/seo-policy";
+import { getSitemapEntries } from "@/lib/seo-policy";
+import { getActiveSeoConfig } from "@/lib/server-catalog";
 
 /**
  * Generates sitemap.xml strictly from the shared publication gate and SEO policy.
@@ -8,5 +9,5 @@ import { getServerSeoConfig, getSitemapEntries } from "@/lib/seo-policy";
  * detail, semester, dept-exam, or filtered URLs.
  */
 export default function sitemap(): MetadataRoute.Sitemap {
-  return getSitemapEntries(getServerSeoConfig());
+  return getSitemapEntries(getActiveSeoConfig());
 }

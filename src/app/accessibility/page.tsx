@@ -2,15 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import InfoPageHeader from "@/components/info-page-header";
 import { LAST_UPDATED_DATE, SITE_NAME } from "@/lib/catalog";
-import {
-  getIndexingDecision,
-  getRobotsMetadata,
-  getServerSeoConfig,
-} from "@/lib/seo-policy";
+import { getIndexingDecision, getRobotsMetadata } from "@/lib/seo-policy";
+import { getActiveSeoConfig } from "@/lib/server-catalog";
 
 const pageDecision = getIndexingDecision(
   { routeType: "info", path: "/accessibility" },
-  getServerSeoConfig(),
+  getActiveSeoConfig(),
 );
 
 export const metadata: Metadata = {

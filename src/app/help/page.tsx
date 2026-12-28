@@ -3,20 +3,19 @@ import Link from "next/link";
 import InfoPageHeader from "@/components/info-page-header";
 import {
   DEPARTMENTS,
-  SAMPLE_PAPERS,
   SITE_NAME,
   computeArchiveCoverage,
   describeArchiveCoverage,
 } from "@/lib/catalog";
+import { getIndexingDecision, getRobotsMetadata } from "@/lib/seo-policy";
 import {
-  getIndexingDecision,
-  getRobotsMetadata,
-  getServerSeoConfig,
-} from "@/lib/seo-policy";
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 
 const pageDecision = getIndexingDecision(
   { routeType: "info", path: "/help" },
-  getServerSeoConfig(),
+  getActiveSeoConfig(),
 );
 
 export const metadata: Metadata = {
@@ -30,7 +29,7 @@ export const metadata: Metadata = {
 
 export default function HelpPage() {
   const coverageCopy = describeArchiveCoverage(
-    computeArchiveCoverage(SAMPLE_PAPERS, DEPARTMENTS),
+    computeArchiveCoverage(getActiveVisiblePublicPapers(), DEPARTMENTS),
   );
   return (
     <article className="flex flex-col gap-6">

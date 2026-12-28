@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { track } from "@/lib/analytics";
+import type { PublicPaper } from "@/lib/catalog";
 import { getAutocompleteSuggestions } from "@/lib/search";
 
 type HeaderSearchPanelProps = {
@@ -17,6 +18,7 @@ type HeaderSearchPanelProps = {
   onClose: (returnFocus: boolean) => void;
   autoFocusInput?: boolean;
   className?: string;
+  papers?: readonly PublicPaper[];
 };
 
 export default function HeaderSearchPanel({
@@ -24,6 +26,7 @@ export default function HeaderSearchPanel({
   onClose,
   autoFocusInput = true,
   className = "",
+  papers,
 }: HeaderSearchPanelProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -37,6 +40,7 @@ export default function HeaderSearchPanel({
     getAutocompleteSuggestions(trimmedQuery, {
       idPrefix: `${id}-opt`,
       maxPapers: 6,
+      papers,
     });
 
   const hasSuggestions = flatItems.length > 0;

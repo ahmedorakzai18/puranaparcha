@@ -11,8 +11,8 @@ import {
   buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
-  getServerSeoConfig,
 } from "@/lib/seo-policy";
+import { getActiveSeoConfig, getActiveVisiblePublicPapers } from "@/lib/server-catalog";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -31,7 +31,7 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-const rootSeoConfig = getServerSeoConfig();
+const rootSeoConfig = getActiveSeoConfig();
 const rootTitle = buildHomePageTitle();
 const rootDescription = buildHomeMetadataDescription(rootSeoConfig.papers);
 
@@ -75,6 +75,8 @@ const themeInitScript = `
 `;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
+  const activePapers = getActiveVisiblePublicPapers();
+
   return (
     <html
       lang="en"
@@ -92,7 +94,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           >
             Skip to main content
           </a>
-          <SiteHeader />
+          <SiteHeader papers={activePapers} />
           <ServiceWorkerRegister />
           <main
             id="main-content"

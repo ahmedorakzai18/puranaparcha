@@ -2,7 +2,10 @@
 
 import { useSyncExternalStore } from "react";
 import { track } from "./analytics";
-import { SAMPLE_PAPERS, getVisiblePapers, resolvePaperId } from "./catalog";
+import {
+  isValidRealPaperId,
+  resolvePaperId,
+} from "./catalog";
 
 export const SAVED_STORAGE_KEY = "purana-parcha-saved";
 export const SAVED_STORAGE_VERSION = 2;
@@ -12,22 +15,33 @@ type StoredSavedV2 = {
   ids: string[];
 };
 
-const VALID_PAPER_IDS = new Set(
-  getVisiblePapers(SAMPLE_PAPERS).map((paper) => paper.id),
-);
 const EMPTY_IDS: string[] = [];
 const listeners = new Set<() => void>();
 
 let cachedRaw: string | null | undefined = undefined;
 let cachedIds: string[] = EMPTY_IDS;
 
+/**
+ * Resolves a saved paper ID without dropping retired/withdrawn IDs or Real IDs
+ * (>= 10001). Legacy sample descriptive IDs migrate to numeric IDs (1001-1012).
+ * Invalid or corrupted strings are discarded.
+ */
+function resolveSavedCandidateId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const legacyResolved = resolvePaperId(trimmed);
+  if (legacyResolved) return legacyResolved;
+  if (isValidRealPaperId(trimmed)) return trimmed;
+  return null;
+}
+
 function normalizeIds(rawList: unknown[]): string[] {
   const valid: string[] = [];
   const seen = new Set<string>();
   for (const item of rawList) {
     if (typeof item !== "string") continue;
-    const resolved = resolvePaperId(item);
-    if (resolved && VALID_PAPER_IDS.has(resolved) && !seen.has(resolved)) {
+    const resolved = resolveSavedCandidateId(item);
+    if (resolved && !seen.has(resolved)) {
       seen.add(resolved);
       valid.push(resolved);
     }
@@ -166,8 +180,8 @@ function writeIds(nextIds: string[]) {
 }
 
 export function toggleSavedPaper(paperId: string): boolean {
-  const resolved = resolvePaperId(paperId);
-  if (!resolved || !VALID_PAPER_IDS.has(resolved)) {
+  const resolved = resolveSavedCandidateId(paperId);
+  if (!resolved) {
     return false;
   }
   const current = getSnapshot();
@@ -183,7 +197,7 @@ export function toggleSavedPaper(paperId: string): boolean {
 }
 
 export function removeSavedPaper(paperId: string) {
-  const resolved = resolvePaperId(paperId);
+  const resolved = resolveSavedCandidateId(paperId);
   if (!resolved) return;
   const current = getSnapshot();
   if (!current.includes(resolved)) {
@@ -194,8 +208,8 @@ export function removeSavedPaper(paperId: string) {
 }
 
 export function restoreSavedPaper(paperId: string, index = 0) {
-  const resolved = resolvePaperId(paperId);
-  if (!resolved || !VALID_PAPER_IDS.has(resolved)) {
+  const resolved = resolveSavedCandidateId(paperId);
+  if (!resolved) {
     return;
   }
   const current = getSnapshot();
@@ -231,7 +245,7 @@ export function useSavedPaperIds() {
     savedIds,
     isHydrated,
     isSaved: (id: string) => {
-      const resolved = resolvePaperId(id);
+      const resolved = resolveSavedCandidateId(id);
       return resolved !== null && savedIds.includes(resolved);
     },
     toggleSaved: toggleSavedPaper,
