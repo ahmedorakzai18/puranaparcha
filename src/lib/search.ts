@@ -862,6 +862,7 @@ export function runSearch(
       { facet: "semester", active: filters.semester.length > 0, label: "Semester filter" },
       { facet: "teacher", active: filters.teacher.length > 0, label: "Teacher filter" },
       { facet: "section", active: filters.section.length > 0, label: "Section filter" },
+      { facet: "status", active: filters.status.length > 0, label: "Status filter" },
       { facet: "q", active: Boolean(filters.q), label: `Search query "${filters.q}"` },
     ];
     for (const item of checkList) {

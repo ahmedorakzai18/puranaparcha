@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import InfoPageHeader from "@/components/info-page-header";
 import {
-  PREVIEW_SEMESTER,
+  DEPARTMENTS,
   SAMPLE_PAPERS,
   SITE_NAME,
-  formatAvailabilitySummary,
-  getPaperStatusCounts,
+  computeArchiveCoverage,
+  describeArchiveCoverage,
 } from "@/lib/catalog";
 import {
   getIndexingDecision,
@@ -29,8 +29,9 @@ export const metadata: Metadata = {
 };
 
 export default function HelpPage() {
-  const counts = getPaperStatusCounts(SAMPLE_PAPERS);
-  const availabilitySummary = formatAvailabilitySummary(counts);
+  const coverageCopy = describeArchiveCoverage(
+    computeArchiveCoverage(SAMPLE_PAPERS, DEPARTMENTS),
+  );
   return (
     <article className="flex flex-col gap-6">
       <InfoPageHeader
@@ -63,9 +64,7 @@ export default function HelpPage() {
             Why are listings marked SAMPLE with no files?
           </h2>
           <p className="text-sm leading-relaxed text-ink-secondary">
-            {counts.real === 0 && counts.sample > 0
-              ? `This version currently holds ${availabilitySummary} under Software Engineering, ${PREVIEW_SEMESTER} to show how the department archive works before real uploads open. Sample entries have no files, verified sources, or solutions attached yet.`
-              : `Currently the archive includes ${availabilitySummary}. Any listing marked SAMPLE is a placeholder preview without an attached exam file.`}
+            {coverageCopy.helpSampleAnswer}
           </p>
         </section>
 

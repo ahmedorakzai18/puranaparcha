@@ -6,16 +6,14 @@ import HomeFilterCard from "@/components/home-filter-card";
 import {
   DEPARTMENTS,
   INDEPENDENCE_NOTICE,
-  PREVIEW_COURSE_COUNT,
-  PREVIEW_DEPARTMENT_SLUG,
-  PREVIEW_SEMESTER,
-  PREVIEW_YEAR_RANGE,
   SAMPLE_PAPERS,
   SITE_NAME,
+  computeArchiveCoverage,
+  describeArchiveCoverage,
   formatAvailabilitySummary,
   formatShortCountLabel,
-  getDepartmentBySlug,
   getDepartmentPath,
+  getDepartmentRowStatusNote,
   getPaperStatusCounts,
   getPapersForDepartment,
   getVisiblePapers,
@@ -65,28 +63,10 @@ async function DynamicMetadataMarker() {
 export default function Home() {
   const publicationEnabled = isPublicationEnabled(getServerSeoConfig());
   const visiblePapers = getVisiblePapers(SAMPLE_PAPERS);
+  const coverage = computeArchiveCoverage(SAMPLE_PAPERS, DEPARTMENTS);
+  const coverageCopy = describeArchiveCoverage(coverage);
   const counts = getPaperStatusCounts(visiblePapers);
   const availabilitySummary = formatAvailabilitySummary(counts);
-  const previewDepartmentName =
-    getDepartmentBySlug(PREVIEW_DEPARTMENT_SLUG)?.name ??
-    "Software Engineering";
-  const populatedDepartments = DEPARTMENTS.filter(
-    (department) => getPapersForDepartment(department.slug).length > 0,
-  ).length;
-  const emptyDepartments = DEPARTMENTS.length - populatedDepartments;
-  const deptStatusSummary =
-    counts.real > 0 && counts.sample === 0
-      ? `${populatedDepartments} with past papers`
-      : counts.sample > 0 && counts.real === 0
-        ? `${populatedDepartments} with sample listings`
-        : `${populatedDepartments} with listings`;
-
-  const realPapersFaqAnswer =
-    counts.real === 0
-      ? `Not yet. Right now the archive holds ${availabilitySummary} under ${previewDepartmentName} (${PREVIEW_SEMESTER}) to show how navigation and filters work. No real exam files, verified sources, or solutions have been published yet.`
-      : counts.sample > 0
-        ? `Yes, partially. Currently the archive includes ${availabilitySummary}. Sample entries are clearly labelled so you can always tell them apart from past paper records.`
-        : `Yes. The archive currently lists ${availabilitySummary}. Check each listing page for its exact source details and file availability status.`;
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
@@ -110,7 +90,9 @@ export default function Home() {
           Currently showing: {availabilitySummary}
           {counts.real === 0 && counts.sample > 0
             ? " (preview only — no files attached yet)"
-            : ""}
+            : counts.real > 0 && coverage.attachedFileCount === 0
+              ? " (no files attached yet)"
+              : ""}
           . Independent student archive.
         </p>
 
@@ -157,36 +139,21 @@ export default function Home() {
             <div className="flex min-w-0 flex-col gap-0.5">
               <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-highlight-text">
-                  {counts.real === 0 && counts.sample > 0
-                    ? "Current preview"
-                    : "Current coverage"}
+                  {coverageCopy.eyebrow}
                 </span>
                 <span className="text-sm font-semibold text-ink break-words sm:text-base">
-                  {previewDepartmentName} &mdash; {PREVIEW_SEMESTER}
+                  {coverageCopy.headline}
                 </span>
               </div>
               <p className="text-xs leading-relaxed text-ink-secondary sm:text-sm">
-                {counts.visible > 0 ? (
-                  <>
-                    {availabilitySummary} across {PREVIEW_COURSE_COUNT}{" "}
-                    {PREVIEW_COURSE_COUNT === 1 ? "course" : "courses"} (
-                    {PREVIEW_YEAR_RANGE}, Midterm and Final).
-                    {counts.real === 0
-                      ? " No PDF files, verified sources, or solutions are attached yet."
-                      : " Check individual listings for file availability."}
-                  </>
-                ) : (
-                  "No papers available yet. Request a paper or contribute one to help start the archive."
-                )}
+                {coverageCopy.body}
               </p>
             </div>
             <Link
-              href={getDepartmentPath(PREVIEW_DEPARTMENT_SLUG)}
+              href={coverageCopy.ctaHref}
               className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-rule-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9 sm:py-1.5"
             >
-              {counts.real === 0 && counts.sample > 0
-                ? "Open preview →"
-                : "Open department →"}
+              {coverageCopy.ctaLabel}
             </Link>
           </div>
         </section>
@@ -203,8 +170,9 @@ export default function Home() {
               Departments
             </h3>
             <p className="text-xs tabular-nums text-ink-muted">
-              {DEPARTMENTS.length} listed &middot; {deptStatusSummary} &middot;{" "}
-              {emptyDepartments} empty
+              {coverage.departmentCount} listed &middot;{" "}
+              {coverageCopy.deptStatusSummary} &middot;{" "}
+              {coverage.emptyDepartmentCount} empty
             </p>
           </div>
 
@@ -213,14 +181,7 @@ export default function Home() {
               const deptPapers = getPapersForDepartment(department.slug);
               const deptCounts = getPaperStatusCounts(deptPapers);
               const hasListings = deptCounts.visible > 0;
-              const statusNote =
-                deptCounts.real > 0 && deptCounts.sample === 0
-                  ? `${deptCounts.real === 1 ? "Past paper" : "Past papers"} available`
-                  : deptCounts.sample > 0 && deptCounts.real === 0
-                    ? `${PREVIEW_SEMESTER} preview`
-                    : deptCounts.visible > 0
-                      ? "Past papers & samples"
-                      : "No papers yet";
+              const statusNote = getDepartmentRowStatusNote(deptPapers);
 
               return (
                 <li key={department.slug} className="min-w-0">
@@ -355,7 +316,7 @@ export default function Home() {
               </span>
             </summary>
             <p className="pt-2 pb-1 text-sm leading-relaxed text-ink-secondary">
-              {realPapersFaqAnswer}
+              {coverageCopy.faqRealAnswer}
             </p>
           </details>
 

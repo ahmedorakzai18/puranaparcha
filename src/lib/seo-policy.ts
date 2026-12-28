@@ -415,13 +415,58 @@ export function buildCoursePageTitle(
 export function buildCourseExamPageTitle(
   courseHeading: string,
   examType: ExamType,
+  departmentName?: string | null,
 ): string {
-  return `${courseHeading} ${examType} Past Papers | ${SITE_NAME}`;
+  const dept = departmentName?.trim() ?? "";
+  return dept
+    ? `${courseHeading} ${examType} Past Papers - ${dept} | ${SITE_NAME}`
+    : `${courseHeading} ${examType} Past Papers | ${SITE_NAME}`;
+}
+
+function getDetailDistinguisher(
+  paper: SamplePaper,
+  heading: string,
+  allPapers?: readonly SamplePaper[],
+): string | null {
+  if (!allPapers || allPapers.length < 2) return null;
+  const visiblePeers = getVisiblePapers(allPapers).filter(
+    (candidate) =>
+      candidate.id !== paper.id &&
+      candidate.department === paper.department &&
+      candidate.courseSlug === paper.courseSlug &&
+      candidate.examType === paper.examType &&
+      candidate.year === paper.year &&
+      candidate.status === paper.status,
+  );
+  if (visiblePeers.length === 0) return null;
+
+  if (paper.courseCode && !heading.includes(paper.courseCode)) {
+    const codeUnique = visiblePeers.every(
+      (p) => p.courseCode !== paper.courseCode,
+    );
+    if (codeUnique) return paper.courseCode;
+  }
+  if (paper.academicTerm && paper.academicTerm.trim()) {
+    const term = paper.academicTerm.trim();
+    const termUnique = visiblePeers.every(
+      (p) => (p.academicTerm?.trim() ?? "") !== term,
+    );
+    if (termUnique) return term;
+  }
+  if (paper.section && paper.section.trim()) {
+    const section = paper.section.trim();
+    const sectionUnique = visiblePeers.every(
+      (p) => (p.section?.trim() ?? "") !== section,
+    );
+    if (sectionUnique) return section;
+  }
+  return `ID #${paper.id}`;
 }
 
 export function buildDetailMetadataCopy(
   paper: SamplePaper,
   departmentName?: string | null,
+  options?: { allPapers?: readonly SamplePaper[] },
 ): { title: string; description: string } {
   if (isWithdrawnPaper(paper)) {
     return {
@@ -432,19 +477,25 @@ export function buildDetailMetadataCopy(
   const heading = formatCourseHeading(paper);
   const deptLabel = departmentName?.trim() || "";
   const fileAvailability = getPaperFileAvailabilityText(paper);
+  const distinguisher = getDetailDistinguisher(
+    paper,
+    heading,
+    options?.allPapers,
+  );
+  const distinguisherSuffix = distinguisher ? ` (${distinguisher})` : "";
 
   if (paper.status === "Real") {
     const titleBase = deptLabel
-      ? `${heading} ${paper.examType} ${paper.year} - ${deptLabel}`
-      : `${heading} ${paper.examType} ${paper.year}`;
+      ? `${heading} ${paper.examType} ${paper.year}${distinguisherSuffix} - ${deptLabel}`
+      : `${heading} ${paper.examType} ${paper.year}${distinguisherSuffix}`;
     return {
       title: `${titleBase} | ${SITE_NAME}`,
-      description: `Past paper listing #${paper.id} for ${heading} ${paper.examType} ${paper.year}${deptLabel ? ` (${deptLabel})` : ""}. ${fileAvailability}.`,
+      description: `Past paper listing #${paper.id} for ${heading} ${paper.examType} ${paper.year}${distinguisherSuffix}${deptLabel ? ` (${deptLabel})` : ""}. ${fileAvailability}.`,
     };
   }
   return {
-    title: `${heading} ${paper.examType} ${paper.year} - Sample Listing | ${SITE_NAME}`,
-    description: `Preview sample listing #${paper.id} for ${heading} ${paper.examType} ${paper.year}${deptLabel ? ` (${deptLabel})` : ""}. Real paper file is not published yet.`,
+    title: `${heading} ${paper.examType} ${paper.year}${distinguisherSuffix} - Sample Listing | ${SITE_NAME}`,
+    description: `Preview sample listing #${paper.id} for ${heading} ${paper.examType} ${paper.year}${distinguisherSuffix}${deptLabel ? ` (${deptLabel})` : ""}. Real paper file is not published yet.`,
   };
 }
 
@@ -692,6 +743,7 @@ function resolveCollectionCanonicalPath(
       year: parsed.state.year,
       teacher: parsed.state.teacher,
       section: parsed.state.section,
+      status: parsed.state.status,
       q: parsed.state.q,
       sort: hasFilters || page > 1 ? parsed.state.sort : undefined,
       page,

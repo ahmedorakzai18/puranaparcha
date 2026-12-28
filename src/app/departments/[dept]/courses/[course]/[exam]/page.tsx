@@ -71,7 +71,11 @@ export async function generateMetadata({
     },
     config,
   );
-  const title = buildCourseExamPageTitle(heading, examType);
+  const title = buildCourseExamPageTitle(
+    heading,
+    examType,
+    relation.department.name,
+  );
   const description = buildCourseExamMetadataDescription(
     heading,
     relation.department.name,

@@ -11,12 +11,12 @@ import {
 import PaperRow from "@/components/paper-row";
 import {
   DEPARTMENTS,
-  PREVIEW_DEPARTMENT_SLUG,
   SAMPLE_PAPERS,
   STANDARD_SEMESTERS,
   UNIDENTIFIED_TEACHER,
   formatAvailabilitySummary,
   formatCourseHeading,
+  formatMatchCountLabel,
   formatSemester,
   formatShortCountLabel,
   getCoursesForDepartmentAndSemester,
@@ -36,6 +36,7 @@ import {
   type FilterSelection,
 } from "@/lib/filters";
 import {
+  analyzeZeroResults,
   applyResultsFilterAndSort,
   buildNormalizedPageUrl,
   buildPatchedResultsUrl,
@@ -43,9 +44,12 @@ import {
   getCrossDepartmentSubjectUrl,
   getDepartmentCourseExamUrl,
   getDepartmentCourseUrl,
+  getValidDepartmentCourseExamUrl,
+  getValidDepartmentCourseUrl,
   normalizePagination,
   parseResultsRoute,
   toFilterSelection,
+  validateDeptCourseRelation,
   validateSubjectParam,
   type InvalidQueryFilter,
   type InvalidQueryFilterKey,
@@ -189,17 +193,14 @@ export default function PapersBrowser({
       state.exam ||
       state.year !== null ||
       state.teacher ||
-      state.section,
+      state.section ||
+      state.status,
   );
 
   const availableNowDepts = useMemo(() => {
     return options.departments
       .filter((dept) => !dept.comingSoon)
-      .sort((a, b) => {
-        if (a.value === PREVIEW_DEPARTMENT_SLUG) return -1;
-        if (b.value === PREVIEW_DEPARTMENT_SLUG) return 1;
-        return a.label.localeCompare(b.label);
-      });
+      .sort((a, b) => a.label.localeCompare(b.label));
   }, [options.departments]);
 
   const comingSoonDepts = useMemo(() => {
@@ -303,6 +304,13 @@ export default function PapersBrowser({
       key: "section",
       label: `Section: ${state.section}`,
       removeLabel: `Remove section filter ${state.section}`,
+    });
+  }
+  if (state.status && !invalidKeySet.has("status")) {
+    chips.push({
+      key: "status",
+      label: `Status: ${state.status}`,
+      removeLabel: `Remove status filter ${state.status}`,
     });
   }
   if (state.q && !invalidKeySet.has("q")) {
@@ -432,6 +440,65 @@ export default function PapersBrowser({
     );
   }, [activeDepartment, activeSubject]);
 
+  const validDeptCourseRelation = useMemo(
+    () =>
+      activeDepartment && activeSubject
+        ? validateDeptCourseRelation(
+            activeDepartment.slug,
+            activeSubject.slug,
+            visiblePapers,
+          )
+        : undefined,
+    [activeDepartment, activeSubject, visiblePapers],
+  );
+  const hasDeptCourseOffering = Boolean(validDeptCourseRelation);
+
+  const validDeptCourseUrl = useMemo(
+    () =>
+      activeDepartment && activeSubject
+        ? getValidDepartmentCourseUrl(
+            activeDepartment.slug,
+            activeSubject.slug,
+            visiblePapers,
+          )
+        : null,
+    [activeDepartment, activeSubject, visiblePapers],
+  );
+
+  const validMidtermCourseUrl = useMemo(
+    () =>
+      activeDepartment && activeSubject
+        ? getValidDepartmentCourseExamUrl(
+            activeDepartment.slug,
+            activeSubject.slug,
+            "Midterm",
+            visiblePapers,
+          )
+        : null,
+    [activeDepartment, activeSubject, visiblePapers],
+  );
+
+  const validFinalCourseUrl = useMemo(
+    () =>
+      activeDepartment && activeSubject
+        ? getValidDepartmentCourseExamUrl(
+            activeDepartment.slug,
+            activeSubject.slug,
+            "Final",
+            visiblePapers,
+          )
+        : null,
+    [activeDepartment, activeSubject, visiblePapers],
+  );
+
+  const zeroAnalysis = useMemo(
+    () =>
+      total === 0
+        ? analyzeZeroResults(state, visiblePapers, invalidQueryFilters)
+        : null,
+    [total, state, visiblePapers, invalidQueryFilters],
+  );
+
   const breadcrumbs: BreadcrumbItem[] = [{ label: "Home", href: "/" }];
   let backLabel = "Back to Home";
   let backHref = "/";
@@ -445,26 +512,58 @@ export default function PapersBrowser({
 
     const deptUrl = getDepartmentPath(activeDepartment.slug);
 
-    if (activeSubject && state.exam) {
+    if (activeSubject && !hasDeptCourseOffering) {
       const courseHeading = formatCourseHeading({
         courseCode: activeSubject.courseCode,
         course: activeSubject.name,
       });
       breadcrumbs.push({ label: activeDepartment.name, href: deptUrl });
-      const courseUrl = buildResultsUrl(
-        { department: activeDepartment.slug, subject: activeSubject.slug },
-        visiblePapers,
-      );
+      breadcrumbs.push({
+        label: state.exam ? `${courseHeading} (${state.exam})` : courseHeading,
+      });
+      backLabel = `Back to ${activeDepartment.name}`;
+      backHref = deptUrl;
+      heading = `${courseHeading}${state.exam ? ` ${state.exam}` : ""} — ${activeDepartment.name}`;
+      contextText =
+        zeroAnalysis?.contextLine ??
+        `${activeDepartment.name} does not have a recorded ${activeSubject.name} offering in the archive.`;
+    } else if (activeSubject && state.exam) {
+      const courseHeading = formatCourseHeading({
+        courseCode: activeSubject.courseCode,
+        course: activeSubject.name,
+      });
+      breadcrumbs.push({ label: activeDepartment.name, href: deptUrl });
+      const courseUrl =
+        validDeptCourseUrl ??
+        buildResultsUrl(
+          { department: activeDepartment.slug, subject: activeSubject.slug },
+          visiblePapers,
+        );
       breadcrumbs.push({ label: courseHeading, href: courseUrl });
-      breadcrumbs.push({ label: state.exam });
+      const hasExtraYearCrumb =
+        state.year !== null && !parsed.pathLockedKeys.has("year");
+      if (hasExtraYearCrumb) {
+        breadcrumbs.push({
+          label: state.exam,
+          href: getDepartmentCourseExamUrl(
+            activeDepartment.slug,
+            activeSubject.slug,
+            state.exam,
+          ),
+        });
+        breadcrumbs.push({ label: String(state.year) });
+      } else {
+        breadcrumbs.push({ label: state.exam });
+      }
       backLabel = `Back to ${activeSubject.name}`;
       backHref = courseUrl;
-      heading = `${courseHeading} ${state.exam} Past Papers`;
+      heading = `${courseHeading} ${state.exam} Past Papers — ${activeDepartment.name}`;
       const yearsLabel =
         sortedItems.length > 0 ? getYearRangeLabel(sortedItems) : null;
       contextText = yearsLabel
         ? `${activeDepartment.name} · ${formatAvailabilitySummary(resultCounts)} · Years: ${yearsLabel}.`
-        : `No ${state.exam.toLowerCase()} listings recorded yet for ${activeSubject.name} in ${activeDepartment.name}.`;
+        : zeroAnalysis?.contextLine ??
+          `No ${state.exam.toLowerCase()} listings recorded yet for ${activeSubject.name} in ${activeDepartment.name}.`;
     } else if (activeSubject) {
       const courseHeading = formatCourseHeading({
         courseCode: activeSubject.courseCode,
@@ -474,7 +573,7 @@ export default function PapersBrowser({
       breadcrumbs.push({ label: courseHeading });
       backLabel = `Back to ${activeDepartment.name}`;
       backHref = deptUrl;
-      heading = `${courseHeading} Past Papers`;
+      heading = `${courseHeading} Past Papers — ${activeDepartment.name}`;
       const yearsLabel =
         courseDeptPapers.length > 0
           ? getYearRangeLabel(courseDeptPapers)
@@ -497,7 +596,9 @@ export default function PapersBrowser({
       backLabel = `Back to ${state.exam}`;
       backHref = examUrl;
       heading = `${activeDepartment.name} ${state.exam} ${state.year}`;
-      contextText = `${state.exam} listings for ${state.year} in ${activeDepartment.name}.`;
+      contextText =
+        zeroAnalysis?.contextLine ??
+        `${state.exam} listings for ${state.year} in ${activeDepartment.name}.`;
     } else if (state.exam) {
       breadcrumbs.push({ label: activeDepartment.name, href: deptUrl });
       breadcrumbs.push({ label: state.exam });
@@ -507,7 +608,8 @@ export default function PapersBrowser({
       contextText =
         sortedItems.length > 0
           ? `${formatAvailabilitySummary(resultCounts)} for ${state.exam} exams in ${activeDepartment.name}.`
-          : `No ${state.exam.toLowerCase()} past papers have been published for ${activeDepartment.name} yet.`;
+          : zeroAnalysis?.contextLine ??
+            `No ${state.exam.toLowerCase()} listings have been added for ${activeDepartment.name} yet.`;
     } else if (activeSemesterDef) {
       breadcrumbs.push({ label: activeDepartment.name, href: deptUrl });
       breadcrumbs.push({ label: activeSemesterDef.label });
@@ -517,7 +619,8 @@ export default function PapersBrowser({
       contextText =
         sortedItems.length > 0
           ? `${formatAvailabilitySummary(resultCounts)} in ${activeSemesterDef.label}, ${activeDepartment.name}.`
-          : `No past papers have been published for ${activeDepartment.name}, ${activeSemesterDef.label} yet.`;
+          : zeroAnalysis?.contextLine ??
+            `No listings have been added for ${activeDepartment.name}, ${activeSemesterDef.label} yet.`;
     } else {
       breadcrumbs.push({ label: activeDepartment.name });
       heading = `${activeDepartment.name} Past Papers`;
@@ -529,7 +632,7 @@ export default function PapersBrowser({
         contextText = `${formatAvailabilitySummary(deptVisiblePapers)} across ${deptSubjects.length} ${deptSubjects.length === 1 ? "subject" : "subjects"}${semNames ? ` (${semNames})` : ""}${examParts.length > 0 ? ` · ${examParts.join(" and ")}` : ""}.`;
       } else {
         contextText =
-          "No past papers have been published for this department yet. You can request a paper or contribute one.";
+          "No listings have been added for this department yet. You can request a paper or contribute one.";
       }
     }
   } else if (activeSubject) {
@@ -545,7 +648,9 @@ export default function PapersBrowser({
     breadcrumbs.push({ label: "Papers" });
     if (hasAnyFilter) {
       heading = state.exam ? `${state.exam} papers` : "Filtered papers";
-      contextText = "Matching listings based on your selected filters.";
+      contextText =
+        zeroAnalysis?.contextLine ??
+        "Matching listings based on your selected filters.";
     } else {
       heading = "Browse papers";
       contextText =
@@ -553,10 +658,7 @@ export default function PapersBrowser({
     }
   }
 
-  const countText =
-    total === 0
-      ? "0 matching listings"
-      : `${formatAvailabilitySummary(resultCounts)} match`;
+  const countText = formatMatchCountLabel(resultCounts);
 
   const requestParams = new URLSearchParams();
   if (activeDepartment) requestParams.set("dept", activeDepartment.slug);
@@ -619,67 +721,58 @@ export default function PapersBrowser({
         </p>
         {activeDepartment && activeSubject && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs">
-            {state.exam && (
+            {hasDeptCourseOffering && validDeptCourseUrl && state.exam && (
               <Link
-                href={getDepartmentCourseUrl(
-                  activeDepartment.slug,
-                  activeSubject.slug,
-                )}
+                href={validDeptCourseUrl}
                 className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
               >
-                All {activeSubject.name} papers
+                View all {activeSubject.name} papers in {activeDepartment.name}
               </Link>
             )}
-            {state.exam !== "Midterm" && courseExamCounts.midterm > 0 && (
+            {state.exam !== "Midterm" && validMidtermCourseUrl && (
               <Link
-                href={getDepartmentCourseExamUrl(
-                  activeDepartment.slug,
-                  activeSubject.slug,
-                  "Midterm",
-                )}
+                href={validMidtermCourseUrl}
                 className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
               >
                 Midterm ({courseExamCounts.midterm})
               </Link>
             )}
-            {state.exam !== "Final" && courseExamCounts.final > 0 && (
+            {state.exam !== "Final" && validFinalCourseUrl && (
               <Link
-                href={getDepartmentCourseExamUrl(
-                  activeDepartment.slug,
-                  activeSubject.slug,
-                  "Final",
-                )}
+                href={validFinalCourseUrl}
                 className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
               >
                 Final ({courseExamCounts.final})
               </Link>
             )}
-            {courseSemesters.map((semLabel) => {
-              const semDef = getSemesterByValue(semLabel);
-              if (!semDef) return null;
-              return (
-                <Link
-                  key={semDef.slug}
-                  href={getSemesterPath(activeDepartment.slug, semDef.slug)}
-                  className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
-                >
-                  {semDef.label}
-                </Link>
-              );
-            })}
-            {isMultiOfferingSubject &&
-              courseOtherOfferings.map((otherDept) => (
-                <Link
-                  key={otherDept.slug}
-                  href={getDepartmentCourseUrl(
-                    otherDept.slug,
-                    activeSubject.slug,
-                  )}
-                  className="font-medium text-highlight-text underline decoration-rule-strong underline-offset-2 transition-colors hover:decoration-ink"
-                >
-                  Also in {otherDept.name}
-                </Link>
-              ))}
+            {hasDeptCourseOffering &&
+              courseSemesters.map((semLabel) => {
+                const semDef = getSemesterByValue(semLabel);
+                if (!semDef) return null;
+                return (
+                  <Link
+                    key={semDef.slug}
+                    href={getSemesterPath(activeDepartment.slug, semDef.slug)}
+                    className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
+                  >
+                    {semDef.label}
+                  </Link>
+                );
+              })}
+            {courseOtherOfferings.map((otherDept) => (
+              <Link
+                key={otherDept.slug}
+                href={getDepartmentCourseUrl(
+                  otherDept.slug,
+                  activeSubject.slug,
+                )}
+                className="font-medium text-highlight-text underline decoration-rule-strong underline-offset-2 transition-colors hover:decoration-ink"
+              >
+                {hasDeptCourseOffering
+                  ? `Also in ${otherDept.name}`
+                  : `View ${activeSubject.name} in ${otherDept.name}`}
+              </Link>
+            ))}
             <Link
               href={getCrossDepartmentSubjectUrl(
                 activeSubject.slug,
@@ -687,9 +780,18 @@ export default function PapersBrowser({
               )}
               className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
             >
-              View all {activeSubject.name}
-              {isMultiOfferingSubject ? " (all departments)" : ""}
+              {isMultiOfferingSubject
+                ? `View ${activeSubject.name} across departments`
+                : `View all ${activeSubject.name} papers`}
             </Link>
+            {!hasDeptCourseOffering && (
+              <Link
+                href={getDepartmentPath(activeDepartment.slug)}
+                className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
+              >
+                Browse {activeDepartment.name}
+              </Link>
+            )}
           </div>
         )}
       </header>
@@ -1201,20 +1303,90 @@ export default function PapersBrowser({
           <div className="flex flex-col items-start gap-4 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5 sm:py-7">
             <div className="flex flex-col gap-1.5">
               <h2 className="text-base font-semibold text-ink">
-                {hasInvalidFilters
-                  ? "Filter needs attention"
-                  : activeDepartment && deptVisiblePapers.length === 0
-                    ? "No papers available yet"
-                    : "No papers match these filters"}
+                {zeroAnalysis?.heading ?? "No papers match these filters"}
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-ink-secondary">
-                {hasInvalidFilters
-                  ? "One or more filter values in the URL are invalid or contradictory. Remove the flagged filter or clear all filters to browse matching papers. We never substitute unrelated papers."
-                  : activeDepartment && deptVisiblePapers.length === 0
-                    ? "No past papers have been published for this department yet. You can request a paper or contribute one."
-                    : "No listings match your current selection. We never substitute unrelated papers."}
+                {zeroAnalysis?.message ??
+                  "No listings match your current selection. We never substitute unrelated papers."}
               </p>
             </div>
+
+            {zeroAnalysis && zeroAnalysis.yearAlternatives.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs font-semibold text-ink">
+                  Available years in this scope:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {zeroAnalysis.yearAlternatives.map((alt) => (
+                    <Link
+                      key={`alt-year-${alt.year}`}
+                      href={buildResultsUrl(
+                        { ...state, year: alt.year, page: 1 },
+                        visiblePapers,
+                      )}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                    >
+                      <span>View {alt.year}</span>
+                      <span className="tabular-nums text-highlight-text">
+                        ({alt.summary})
+                      </span>
+                    </Link>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => replaceWithPatch({ year: null, page: 1 })}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
+                  >
+                    View all years
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {zeroAnalysis &&
+              zeroAnalysis.otherDepartmentOfferings.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs font-semibold text-ink">
+                    Available in other departments:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {zeroAnalysis.otherDepartmentOfferings.map((alt) => (
+                      <Link
+                        key={`alt-dept-${alt.department.slug}`}
+                        href={alt.href}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                      >
+                        <span>
+                          View {activeSubject?.name ?? state.subject} in{" "}
+                          {alt.department.name}
+                        </span>
+                        <span className="tabular-nums text-highlight-text">
+                          ({alt.summary})
+                        </span>
+                      </Link>
+                    ))}
+                    {activeSubject && (
+                      <Link
+                        href={getCrossDepartmentSubjectUrl(
+                          activeSubject.slug,
+                          visiblePapers,
+                        )}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
+                      >
+                        View all {activeSubject.name} papers
+                      </Link>
+                    )}
+                    {activeDepartment && (
+                      <Link
+                        href={getDepartmentPath(activeDepartment.slug)}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
+                      >
+                        Browse {activeDepartment.name}
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
 
             {hasInvalidFilters && (
               <div className="flex flex-col gap-2">

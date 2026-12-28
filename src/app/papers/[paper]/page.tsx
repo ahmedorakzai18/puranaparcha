@@ -17,6 +17,7 @@ import {
   getDepartmentExamPath,
   getDepartmentExamYearPath,
   getDepartmentPath,
+  getAttachmentState,
   getPaperByRouteParam,
   getPaperFileAvailabilityText,
   getPaperRouteSegment,
@@ -66,7 +67,9 @@ export async function generateMetadata({
     config,
   );
   const department = getDepartmentBySlug(paper.department);
-  const copy = buildDetailMetadataCopy(paper, department?.name);
+  const copy = buildDetailMetadataCopy(paper, department?.name, {
+    allPapers: getVisiblePapers(SAMPLE_PAPERS),
+  });
 
   return {
     title: copy.title,
@@ -156,10 +159,20 @@ export default async function PaperDetailPage({
   }
 
   const isSample = paper.status === "Sample";
+  const attachmentState = getAttachmentState(paper);
   const fileAttached = hasAttachedFile(paper);
   const fileAvailabilityText = getPaperFileAvailabilityText(paper);
 
   const visibleCatalog = getVisiblePapers(SAMPLE_PAPERS);
+  const otherDepartmentCount = new Set(
+    visibleCatalog
+      .filter(
+        (item) =>
+          item.department !== paper.department &&
+          item.courseSlug === paper.courseSlug,
+      )
+      .map((item) => item.department),
+  ).size;
   const courseAllPapers = visibleCatalog.filter(
     (item) =>
       item.department === paper.department &&
@@ -242,6 +255,7 @@ export default async function PaperDetailPage({
           paperId={paper.id}
           paperTitle={paper.title}
           paperStatus={paper.status}
+          hasFile={fileAttached}
           departmentSlug={paper.department}
           course={paper.course}
           examType={paper.examType}
@@ -388,25 +402,31 @@ export default async function PaperDetailPage({
         </h2>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-secondary">
           {fileAttached
-            ? paper.fileStatus
+            ? "A validated file reference is recorded for this listing. Direct file viewer and download delivery are not enabled in this build."
             : isSample
               ? "No file or scan is attached to this sample listing yet. Real files will only appear after student submission and review."
-              : "This past paper record does not have a file attached yet. You can request a copy or contribute a readable scan once uploads open."}
+              : attachmentState === "pending"
+                ? "A file for this listing is pending review and is not available yet."
+                : attachmentState === "unavailable"
+                  ? "No accessible file is available for this listing right now. You can request a copy or contribute a readable scan once uploads open."
+                  : "This past paper record does not have a file attached yet. You can request a copy or contribute a readable scan once uploads open."}
         </p>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/contribute"
-            className="inline-flex min-h-11 items-center justify-center rounded-control bg-highlight px-4 text-sm font-semibold text-highlight-ink hover:bg-highlight-hover sm:min-h-10"
-          >
-            How to contribute a paper
-          </Link>
-          <Link
-            href={`/request?dept=${encodeURIComponent(paper.department)}&course=${encodeURIComponent(paper.course)}&exam=${encodeURIComponent(paper.examType)}&year=${paper.year}${paper.semester ? `&semester=${encodeURIComponent(paper.semester)}` : ""}`}
-            className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-background px-4 text-sm font-medium text-ink hover:border-ink hover:bg-surface-subtle sm:min-h-10"
-          >
-            Request this paper
-          </Link>
-        </div>
+        {!fileAttached && (
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/contribute"
+              className="inline-flex min-h-11 items-center justify-center rounded-control bg-highlight px-4 text-sm font-semibold text-highlight-ink hover:bg-highlight-hover sm:min-h-10"
+            >
+              How to contribute a paper
+            </Link>
+            <Link
+              href={`/request?dept=${encodeURIComponent(paper.department)}&course=${encodeURIComponent(paper.course)}&exam=${encodeURIComponent(paper.examType)}&year=${paper.year}${paper.semester ? `&semester=${encodeURIComponent(paper.semester)}` : ""}`}
+              className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-background px-4 text-sm font-medium text-ink hover:border-ink hover:bg-surface-subtle sm:min-h-10"
+            >
+              {isSample ? "Request real copy" : "Request a copy"}
+            </Link>
+          </div>
+        )}
       </section>
 
       {/* Provenance box */}
@@ -467,7 +487,9 @@ export default async function PaperDetailPage({
             href={crossDeptSubjectUrl}
             className="inline-flex min-h-9 items-center rounded-control border border-rule bg-surface px-3 py-1.5 font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink"
           >
-            All {paper.course} across departments
+            {otherDepartmentCount > 0
+              ? `View ${paper.course} across departments`
+              : `View all ${paper.course} papers`}
           </Link>
           {hasMidterms && (
             <Link

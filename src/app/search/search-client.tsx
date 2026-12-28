@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useEffect,
-  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -48,11 +47,8 @@ export default function SearchClient() {
   const searchParams = useSearchParams();
   const filters = parseSearchFilters(searchParams);
   const result = runSearch(filters);
-  const archiveCounts = useMemo(() => getPaperStatusCounts(SAMPLE_PAPERS), []);
-  const resultCounts = useMemo(
-    () => getPaperStatusCounts(result.items),
-    [result.items],
-  );
+  const archiveCounts = getPaperStatusCounts(SAMPLE_PAPERS);
+  const resultCounts = getPaperStatusCounts(result.items);
   const totalSummaryPhrase =
     result.total === result.items.length
       ? formatAvailabilitySummary(resultCounts)
@@ -60,9 +56,10 @@ export default function SearchClient() {
         ? "1 listing"
         : `${result.total} listings`;
 
-  const normalizedPageUrl = useMemo(
-    () => buildNormalizedPageUrl(pathname, searchParams, result.page),
-    [pathname, searchParams, result.page],
+  const normalizedPageUrl = buildNormalizedPageUrl(
+    pathname,
+    searchParams,
+    result.page,
   );
 
   useEffect(() => {
@@ -71,14 +68,14 @@ export default function SearchClient() {
     }
   }, [normalizedPageUrl, router]);
 
-  const [inputValue, setInputValue] = useState(filters.q);
+  const [draft, setDraft] = useState<{ baseQuery: string; value: string } | null>(
+    null,
+  );
+  const inputValue =
+    draft && draft.baseQuery === filters.q ? draft.value : filters.q;
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setInputValue(filters.q);
-  }, [filters.q]);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -95,8 +92,10 @@ export default function SearchClient() {
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
+  const hasFilters = hasActiveFilters(filters);
+
   useEffect(() => {
-    if (result.total === 0 && hasActiveFilters(filters)) {
+    if (result.total === 0 && hasFilters) {
       track("search_zero", {
         has_query: Boolean(filters.q),
         dept_count: filters.dept.length,
@@ -109,6 +108,7 @@ export default function SearchClient() {
     filters.exam.length,
     filters.q,
     filters.year.length,
+    hasFilters,
     result.total,
   ]);
 
@@ -329,7 +329,7 @@ export default function SearchClient() {
               value={inputValue}
               onFocus={() => setDropdownOpen(true)}
               onChange={(event) => {
-                setInputValue(event.target.value);
+                setDraft({ baseQuery: filters.q, value: event.target.value });
                 setDropdownOpen(true);
                 setActiveIndex(-1);
               }}
@@ -858,6 +858,8 @@ export default function SearchClient() {
                             navigateWith({ teacher: [] });
                           else if (blocking.facet === "section")
                             navigateWith({ section: [] });
+                          else if (blocking.facet === "status")
+                            navigateWith({ status: [] });
                         }}
                         className="inline-flex min-h-9 items-center rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink hover:border-ink hover:bg-surface-subtle"
                       >

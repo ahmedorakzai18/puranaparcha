@@ -10,10 +10,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent,
 } from "react";
-import {
-  PREVIEW_DEPARTMENT_SLUG,
-  type ExamType,
-} from "@/lib/catalog";
+import { type ExamType } from "@/lib/catalog";
 import {
   getCascadingFilterOptions,
   getMatchSummary,
@@ -98,11 +95,7 @@ export default function HomeFilterCard() {
   const availableNowDepts = useMemo(() => {
     return options.departments
       .filter((dept) => !dept.comingSoon)
-      .sort((a, b) => {
-        if (a.value === PREVIEW_DEPARTMENT_SLUG) return -1;
-        if (b.value === PREVIEW_DEPARTMENT_SLUG) return 1;
-        return a.label.localeCompare(b.label);
-      });
+      .sort((a, b) => a.label.localeCompare(b.label));
   }, [options.departments]);
 
   const comingSoonDepts = useMemo(() => {

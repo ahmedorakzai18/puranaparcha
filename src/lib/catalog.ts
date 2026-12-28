@@ -104,32 +104,134 @@ export function formatShortCountLabel(
 }
 
 /**
- * Reports file availability honestly without assuming Real papers have a file
- * attached or implying downloads from status alone.
+ * Formats an honest status-aware match count with correct singular/plural grammar.
+ * Examples:
+ * - 1 sample -> "1 sample listing matches"
+ * - 3 real   -> "3 past papers match"
+ * - 1 real + 1 sample -> "1 past paper and 1 sample listing match"
+ * - 0 visible -> "0 matching listings"
+ */
+export function formatMatchCountLabel(
+  papersOrCounts: readonly SamplePaper[] | PaperStatusCounts,
+): string {
+  const counts = Array.isArray(papersOrCounts)
+    ? getPaperStatusCounts(papersOrCounts)
+    : (papersOrCounts as PaperStatusCounts);
+  if (counts.visible === 0) {
+    return "0 matching listings";
+  }
+  const summary = formatAvailabilitySummary(counts);
+  return `${summary} ${counts.visible === 1 ? "matches" : "match"}`;
+}
+
+/**
+ * Explicit typed attachment availability state.
+ * Never inferred from free-text `fileStatus`.
+ */
+export type AttachmentState = "none" | "pending" | "available" | "unavailable";
+
+export type PaperAttachment = {
+  state: AttachmentState;
+  /** Validated safe internal path ("/...") or "https://" URL; required for "available". */
+  reference: string | null;
+};
+
+const VALID_ATTACHMENT_STATES = new Set<AttachmentState>([
+  "none",
+  "pending",
+  "available",
+  "unavailable",
+]);
+
+/**
+ * Validates that a file reference is a safe internal relative path (not "//",
+ * no traversal, no whitespace/control chars) or a strict https:// URL.
+ * Rejects placeholders, empty strings, javascript:, http:, data:, file:, etc.
+ */
+export function isValidFileReference(reference: unknown): reference is string {
+  if (typeof reference !== "string") return false;
+  const trimmed = reference.trim();
+  if (!trimmed) return false;
+  if (trimmed === "#" || /^(\s*|none|n\/a|na|null|undefined|todo|pending|tbd)$/i.test(trimmed)) {
+    return false;
+  }
+  if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) return false;
+
+  if (trimmed.startsWith("/")) {
+    if (trimmed.startsWith("//")) return false;
+    if (trimmed.length < 2) return false;
+    if (trimmed.includes("..")) return false;
+    return true;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Derives the authoritative typed attachment state for a paper.
+ * Fails closed:
+ * - Withdrawn papers are always "unavailable".
+ * - Sample papers and unrecognized statuses can never expose files ("none").
+ * - Missing, malformed, or unknown attachment metadata defaults to "unavailable".
+ * - "available" requires an explicit valid reference; otherwise fails closed to "unavailable".
+ */
+export function getAttachmentState(paper: SamplePaper): AttachmentState {
+  if (isWithdrawnPaper(paper)) {
+    return "unavailable";
+  }
+  if (paper.status !== "Real") {
+    return "none";
+  }
+  const attachment = paper.attachment;
+  if (!attachment || typeof attachment !== "object") {
+    return "unavailable";
+  }
+  if (
+    typeof attachment.state !== "string" ||
+    !VALID_ATTACHMENT_STATES.has(attachment.state as AttachmentState)
+  ) {
+    return "unavailable";
+  }
+  if (attachment.state === "available") {
+    return isValidFileReference(attachment.reference)
+      ? "available"
+      : "unavailable";
+  }
+  return attachment.state;
+}
+
+/**
+ * Reports file availability strictly from the explicit typed attachment state
+ * and validated reference. Never infers availability from free-text `fileStatus`
+ * or `status === "Real"`.
  */
 export function hasAttachedFile(paper: SamplePaper): boolean {
-  const status = paper.fileStatus.trim().toLowerCase();
-  if (!status) return false;
-  return !(
-    status.includes("no file") ||
-    status.includes("not attached") ||
-    status.includes("not published") ||
-    status.includes("unavailable") ||
-    status.includes("pending") ||
-    status.includes("sample")
-  );
+  return getAttachmentState(paper) === "available";
 }
 
 export function getPaperFileAvailabilityText(paper: SamplePaper): string {
   if (isWithdrawnPaper(paper)) {
     return "Unavailable (withdrawn)";
   }
-  if (hasAttachedFile(paper)) {
-    return paper.fileStatus;
+  if (paper.status !== "Real") {
+    return "No file attached yet (sample listing)";
   }
-  return paper.status === "Real"
-    ? "No file attached yet"
-    : "No file attached yet (sample listing)";
+  const state = getAttachmentState(paper);
+  if (state === "available") {
+    return "File attached";
+  }
+  if (state === "pending") {
+    return "File pending review";
+  }
+  if (state === "none") {
+    return "No file attached yet";
+  }
+  return "File unavailable";
 }
 
 export type RelatedPaperGroup = "same-subject-exam" | "same-subject" | "other-department" | "same-semester";
@@ -318,6 +420,9 @@ export type SamplePaper = {
   /** Deterministic insertion index for honest "Recently added" sorting. */
   addedOrder: number;
   topics: string[];
+  /** Explicit typed attachment availability state (authoritative; never inferred from fileStatus). */
+  attachment?: PaperAttachment;
+  /** Descriptive copy only; never used to enable file access or downloads. */
   fileStatus: string;
   sourceStatus: string;
   solutionsStatus: string;
@@ -604,6 +709,7 @@ function makeSamplePaper(input: {
     provenance: BASE_PROVENANCE,
     addedOrder: input.addedOrder,
     topics: input.topics,
+    attachment: { state: "none", reference: null },
     fileStatus: NO_FILE,
     sourceStatus: NO_SOURCE,
     solutionsStatus: NO_SOLUTIONS,
@@ -1493,6 +1599,335 @@ export function getYearRangeLabel(
   const minYear = Math.min(...previewYears);
   const maxYear = Math.max(...previewYears);
   return minYear === maxYear ? String(minYear) : `${minYear}–${maxYear}`;
+}
+
+export type DepartmentCoverageSummary = {
+  slug: string;
+  name: string;
+  counts: PaperStatusCounts;
+  semesters: string[];
+  recordedSemesters: string[];
+  subjectCount: number;
+  exams: ExamType[];
+  yearRange: string | null;
+};
+
+export type ArchiveCoverage = {
+  total: number;
+  real: number;
+  sample: number;
+  withdrawn: number;
+  departmentCount: number;
+  populatedDepartmentCount: number;
+  emptyDepartmentCount: number;
+  populatedDepartments: DepartmentCoverageSummary[];
+  subjectCount: number;
+  semesters: string[];
+  recordedSemesters: string[];
+  exams: ExamType[];
+  earliestYear: number | null;
+  latestYear: number | null;
+  yearRange: string | null;
+  attachedFileCount: number;
+};
+
+function sortSemesters(semesters: Iterable<string>): string[] {
+  return Array.from(semesters).sort((a, b) => {
+    if (a === UNKNOWN_SEMESTER_LABEL) return 1;
+    if (b === UNKNOWN_SEMESTER_LABEL) return -1;
+    const semA = getSemesterByValue(a)?.number ?? 99;
+    const semB = getSemesterByValue(b)?.number ?? 99;
+    return semA !== semB ? semA - semB : a.localeCompare(b);
+  });
+}
+
+function formatExamList(exams: readonly ExamType[]): string {
+  if (exams.length === 0) return "";
+  if (exams.length === 1) return exams[0];
+  return exams.join(" and ");
+}
+
+function getDistinctSubjectKeys(papers: readonly SamplePaper[]): Set<string> {
+  const keys = new Set<string>();
+  for (const paper of papers) {
+    keys.add(
+      paper.normalizedCourseCode
+        ? `code:${paper.normalizedCourseCode}`
+        : `slug:${paper.courseSlug}`,
+    );
+  }
+  return keys;
+}
+
+/**
+ * Computes complete archive coverage strictly from non-withdrawn records.
+ * Never depends on preview constants.
+ */
+export function computeArchiveCoverage(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+  departments: readonly Department[] = DEPARTMENTS,
+): ArchiveCoverage {
+  const allCounts = getPaperStatusCounts(papers);
+  const visible = getVisiblePapers(papers);
+
+  const byDept = new Map<string, SamplePaper[]>();
+  const allSemesters = new Set<string>();
+  const allExams = new Set<ExamType>();
+  const allYears: number[] = [];
+  let attachedFileCount = 0;
+
+  for (const paper of visible) {
+    const bucket = byDept.get(paper.department);
+    if (bucket) bucket.push(paper);
+    else byDept.set(paper.department, [paper]);
+
+    allSemesters.add(formatSemester(paper.semester));
+    allExams.add(paper.examType);
+    allYears.push(paper.year);
+    if (hasAttachedFile(paper)) attachedFileCount += 1;
+  }
+
+  const populatedDepartments: DepartmentCoverageSummary[] = [];
+  for (const dept of departments) {
+    const deptPapers = byDept.get(dept.slug);
+    if (!deptPapers || deptPapers.length === 0) continue;
+    const deptCounts = getPaperStatusCounts(deptPapers);
+    const deptSemesters = sortSemesters(
+      new Set(deptPapers.map((p) => formatSemester(p.semester))),
+    );
+    const deptRecordedSemesters = deptSemesters.filter(
+      (s) => s !== UNKNOWN_SEMESTER_LABEL,
+    );
+    const deptExams = EXAM_TYPES.filter((e) =>
+      deptPapers.some((p) => p.examType === e),
+    );
+    const deptYears = deptPapers.map((p) => p.year);
+    const minY = Math.min(...deptYears);
+    const maxY = Math.max(...deptYears);
+    populatedDepartments.push({
+      slug: dept.slug,
+      name: dept.name,
+      counts: deptCounts,
+      semesters: deptSemesters,
+      recordedSemesters: deptRecordedSemesters,
+      subjectCount: getDistinctSubjectKeys(deptPapers).size,
+      exams: deptExams,
+      yearRange: minY === maxY ? String(minY) : `${minY}–${maxY}`,
+    });
+  }
+
+  const sortedSemesters = sortSemesters(allSemesters);
+  const recordedSemesters = sortedSemesters.filter(
+    (s) => s !== UNKNOWN_SEMESTER_LABEL,
+  );
+  const exams = EXAM_TYPES.filter((e) => allExams.has(e));
+  const earliestYear = allYears.length > 0 ? Math.min(...allYears) : null;
+  const latestYear = allYears.length > 0 ? Math.max(...allYears) : null;
+  const yearRange =
+    earliestYear === null || latestYear === null
+      ? null
+      : earliestYear === latestYear
+        ? String(earliestYear)
+        : `${earliestYear}–${latestYear}`;
+
+  return {
+    total: allCounts.visible,
+    real: allCounts.real,
+    sample: allCounts.sample,
+    withdrawn: allCounts.withdrawn,
+    departmentCount: departments.length,
+    populatedDepartmentCount: populatedDepartments.length,
+    emptyDepartmentCount: Math.max(
+      0,
+      departments.length - populatedDepartments.length,
+    ),
+    populatedDepartments,
+    subjectCount: getDistinctSubjectKeys(visible).size,
+    semesters: sortedSemesters,
+    recordedSemesters,
+    exams,
+    earliestYear,
+    latestYear,
+    yearRange,
+    attachedFileCount,
+  };
+}
+
+export type ArchiveCoverageCopy = {
+  eyebrow: string;
+  headline: string;
+  body: string;
+  ctaLabel: string;
+  ctaHref: string;
+  deptStatusSummary: string;
+  faqRealAnswer: string;
+  aboutStatusParagraph: string;
+  helpSampleAnswer: string;
+};
+
+/**
+ * Generates truthful, data-driven coverage copy for Home, FAQ, About, and Help.
+ * Handles empty, withdrawn-only, sample-only, real-only, mixed, single-dept,
+ * multi-dept, multi-semester, midterm-only, final-only, and unknown-semester states.
+ */
+export function describeArchiveCoverage(
+  coverage: ArchiveCoverage,
+): ArchiveCoverageCopy {
+  const counts: PaperStatusCounts = {
+    real: coverage.real,
+    sample: coverage.sample,
+    visible: coverage.total,
+    withdrawn: coverage.withdrawn,
+  };
+  const availabilitySummary = formatAvailabilitySummary(counts);
+  const listingSummary = formatAvailabilitySummary(counts, {
+    listingNoun: true,
+  });
+
+  if (coverage.total === 0) {
+    return {
+      eyebrow: "Archive status",
+      headline: "No listings published yet",
+      body: "No past papers or sample listings are available yet. Request a paper or contribute one to help start the archive.",
+      ctaLabel: "Request a paper",
+      ctaHref: "/request",
+      deptStatusSummary: "0 with listings",
+      faqRealAnswer:
+        "Not yet. No past paper or sample listings are published yet. You can request a missing paper or read how to contribute.",
+      aboutStatusParagraph:
+        "No past paper or sample listings are published yet. Departments are listed so the structure is ready as contributions grow.",
+      helpSampleAnswer:
+        "No past paper or sample listings are currently published in the archive yet.",
+    };
+  }
+
+  const isSampleOnly = coverage.real === 0 && coverage.sample > 0;
+  const isRealOnly = coverage.real > 0 && coverage.sample === 0;
+  const isSingleDept = coverage.populatedDepartmentCount === 1;
+  const singleDept = isSingleDept ? coverage.populatedDepartments[0] : null;
+  const deptStatusSummary = isRealOnly
+    ? `${coverage.populatedDepartmentCount} with past papers`
+    : isSampleOnly
+      ? `${coverage.populatedDepartmentCount} with sample listings`
+      : `${coverage.populatedDepartmentCount} with listings`;
+
+  const subjectLabel = pluralizeCount(coverage.subjectCount, "subject", "subjects");
+  const deptLabel = pluralizeCount(
+    coverage.populatedDepartmentCount,
+    "department",
+    "departments",
+  );
+  const examLabel = formatExamList(coverage.exams);
+
+  const metaParts: string[] = [];
+  if (coverage.yearRange) metaParts.push(coverage.yearRange);
+  if (examLabel) metaParts.push(examLabel);
+  const metaSuffix = metaParts.length > 0 ? ` (${metaParts.join(", ")})` : "";
+
+  const fileNote = isSampleOnly
+    ? " No PDF files, verified sources, or solutions are attached yet."
+    : coverage.attachedFileCount === 0
+      ? " No downloadable files are attached yet."
+      : ` ${pluralizeCount(coverage.attachedFileCount, "listing has", "listings have")} a recorded file reference.`;
+
+  let headline: string;
+  let body: string;
+  let ctaLabel: string;
+  let ctaHref: string;
+
+  if (singleDept) {
+    const semText =
+      singleDept.recordedSemesters.length === 1
+        ? singleDept.recordedSemesters[0]
+        : singleDept.recordedSemesters.length > 1
+          ? `${singleDept.recordedSemesters.length} semesters`
+          : "Semester not recorded";
+    headline = `${singleDept.name} — ${semText}`;
+    body = `${isRealOnly || isSampleOnly ? availabilitySummary : listingSummary} across ${subjectLabel}${metaSuffix}.${fileNote}`;
+    ctaLabel = isSampleOnly ? "Open preview →" : "Open department →";
+    ctaHref = getDepartmentPath(singleDept.slug);
+  } else {
+    headline = `${deptLabel} with listings`;
+    body = `${isRealOnly || isSampleOnly ? availabilitySummary : listingSummary} across ${deptLabel} and ${subjectLabel}${metaSuffix}.${fileNote}`;
+    ctaLabel = "Browse archive →";
+    ctaHref = "/papers";
+  }
+
+  const scopePhrase = singleDept
+    ? `under ${singleDept.name}${
+        singleDept.recordedSemesters.length === 1
+          ? ` (${singleDept.recordedSemesters[0]})`
+          : singleDept.recordedSemesters.length > 1
+            ? ` (${singleDept.recordedSemesters.length} semesters)`
+            : ""
+      }`
+    : `across ${deptLabel}`;
+
+  const faqRealAnswer = isSampleOnly
+    ? `Not yet. Right now the archive holds ${availabilitySummary} ${scopePhrase} to show how navigation and filters work. No real exam files, verified sources, or solutions have been published yet.`
+    : isRealOnly
+      ? `Yes. The archive currently lists ${availabilitySummary} ${scopePhrase}.${
+          coverage.attachedFileCount === 0
+            ? " Files are not attached to these listings yet — check each listing page for exact status."
+            : " Check each listing page for exact source details and file availability status."
+        }`
+      : `Yes, partially. Currently the archive includes ${listingSummary} ${scopePhrase}. Sample entries are clearly labelled so you can always tell them apart from past paper records.`;
+
+  const remainingDeptsNote =
+    coverage.emptyDepartmentCount > 0
+      ? ` The other ${pluralizeCount(coverage.emptyDepartmentCount, "department is", "departments are")} listed so the full structure is ready as contributions grow.`
+      : "";
+
+  const aboutStatusParagraph = `The archive currently contains ${
+    isRealOnly || isSampleOnly ? availabilitySummary : listingSummary
+  } across ${deptLabel} and ${subjectLabel}${metaSuffix}.${fileNote}${remainingDeptsNote}`;
+
+  const helpSampleAnswer = isSampleOnly
+    ? `This version currently holds ${availabilitySummary} ${scopePhrase} to show how the department archive works before real uploads open. Sample entries have no files, verified sources, or solutions attached yet.`
+    : isRealOnly
+      ? `The archive currently holds ${availabilitySummary} ${scopePhrase}. Check individual listings for exact source details and file availability.`
+      : `Currently the archive includes ${listingSummary} ${scopePhrase}. Any listing marked SAMPLE is a placeholder preview without an attached exam file.`;
+
+  return {
+    eyebrow: isSampleOnly ? "Current preview" : "Current coverage",
+    headline,
+    body,
+    ctaLabel,
+    ctaHref,
+    deptStatusSummary,
+    faqRealAnswer,
+    aboutStatusParagraph,
+    helpSampleAnswer,
+  };
+}
+
+export function getDepartmentRowStatusNote(
+  deptPapers: readonly SamplePaper[],
+): string {
+  const counts = getPaperStatusCounts(deptPapers);
+  if (counts.visible === 0) {
+    return "No papers yet";
+  }
+  if (counts.real > 0 && counts.sample === 0) {
+    return counts.real === 1 ? "Past paper available" : "Past papers available";
+  }
+  if (counts.real > 0 && counts.sample > 0) {
+    return "Past papers & samples";
+  }
+  const recordedSemesters = sortSemesters(
+    new Set(
+      deptPapers
+        .map((p) => formatSemester(p.semester))
+        .filter((s) => s !== UNKNOWN_SEMESTER_LABEL),
+    ),
+  );
+  if (recordedSemesters.length === 1) {
+    return `${recordedSemesters[0]} preview`;
+  }
+  if (recordedSemesters.length > 1) {
+    return `${recordedSemesters.length} semesters preview`;
+  }
+  return "Sample preview";
 }
 
 export const SAMPLE_COURSES: string[] = getCourseNames(SAMPLE_PAPERS);

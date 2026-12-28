@@ -3,6 +3,7 @@ import {
   SAMPLE_PAPERS,
   UNIDENTIFIED_TEACHER,
   deriveSubjects,
+  formatAvailabilitySummary,
   formatSemester,
   getCoursePath,
   getDepartmentBySlug,
@@ -10,17 +11,21 @@ import {
   getDepartmentExamYearPath,
   getDepartmentPath,
   getPaperPath,
+  getPaperStatusCounts,
   getSemesterBySlug,
   getSemesterByValue,
   getSemesterPath,
   getSemesterSlug,
   getVisiblePapers,
+  getYearRangeLabel,
   normalizeCourseCode,
   normalizeTeacherKey,
   parseExamSegment,
   resolveCanonicalTeacher,
   type Department,
   type ExamType,
+  type PaperStatus,
+  type PaperStatusCounts,
   type SamplePaper,
   type SemesterDefinition,
   type Subject,
@@ -79,6 +84,8 @@ export type PaperRouteState = {
   /** Canonical teacher name, UNIDENTIFIED_TEACHER, or null. */
   teacher: string | null;
   section: string | null;
+  /** Visible listing status filter ("Real" or "Sample"). Withdrawn is never browsable. */
+  status: PaperStatus | null;
   q: string;
   sort: SearchSort;
   page: number;
@@ -103,6 +110,7 @@ export type InvalidQueryFilterKey =
   | "year"
   | "teacher"
   | "section"
+  | "status"
   | "q";
 
 export type InvalidQueryFilter = {
@@ -663,18 +671,323 @@ export function getDepartmentCourseExamUrl(
   return `${getCoursePath(departmentSlug, courseSlug)}/${examType.toLowerCase()}`;
 }
 
-/** Cross-department subject URL: /papers?subject=[slug] */
+/**
+ * Returns a department+course URL only when that offering actually exists in
+ * non-withdrawn papers. Returns null instead of generating a 404 link.
+ */
+export function getValidDepartmentCourseUrl(
+  rawDept: string | null | undefined,
+  rawSubject: string | null | undefined,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string | null {
+  const relation = validateDeptCourseRelation(rawDept, rawSubject, papers);
+  if (!relation) return null;
+  return getDepartmentCourseUrl(relation.department.slug, relation.subject.slug);
+}
+
+/**
+ * Returns a department+course+exam URL only when that offering exists in
+ * non-withdrawn papers AND has visible records for that exam type.
+ */
+export function getValidDepartmentCourseExamUrl(
+  rawDept: string | null | undefined,
+  rawSubject: string | null | undefined,
+  examType: ExamType,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): string | null {
+  const relation = validateDeptCourseRelation(rawDept, rawSubject, papers);
+  if (!relation) return null;
+  const hasExam = getVisiblePapers(papers).some(
+    (paper) =>
+      paper.department === relation.department.slug &&
+      paper.courseSlug === relation.subject.slug &&
+      paper.examType === examType,
+  );
+  if (!hasExam) return null;
+  return getDepartmentCourseExamUrl(
+    relation.department.slug,
+    relation.subject.slug,
+    examType,
+  );
+}
+
+/** Cross-department subject URL: /papers?subject=[slug] (validates subject exists). */
 export function getCrossDepartmentSubjectUrl(
   subjectSlug: string,
   papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): string {
-  const canonical = validateSubjectParam(subjectSlug, papers)?.slug ?? subjectSlug.trim().toLowerCase();
+  const validated = validateSubjectParam(subjectSlug, papers);
+  if (!validated) return "/papers";
   const params = new URLSearchParams();
-  if (canonical) {
-    params.set("subject", canonical);
+  params.set("subject", validated.slug);
+  return `/papers?${params.toString()}`;
+}
+
+export function validateStatusParam(
+  raw: string | null | undefined,
+): PaperStatus | null {
+  if (!raw || !raw.trim()) return null;
+  const lower = raw.trim().toLowerCase();
+  if (lower === "real") return "Real";
+  if (lower === "sample") return "Sample";
+  // "Withdrawn" is never a valid browsable filter value.
+  return null;
+}
+
+export type YearAlternative = {
+  year: number;
+  counts: PaperStatusCounts;
+  summary: string;
+};
+
+export type DepartmentAlternative = {
+  department: Department;
+  subjectSlug: string;
+  href: string;
+  counts: PaperStatusCounts;
+  summary: string;
+};
+
+export type ZeroResultsScenario =
+  | "invalid-query"
+  | "invalid-dept-subject"
+  | "empty-collection"
+  | "filtered-empty";
+
+export type ZeroResultsAnalysis = {
+  scenario: ZeroResultsScenario;
+  heading: string;
+  contextLine: string;
+  message: string;
+  baseCounts: PaperStatusCounts;
+  baseYearRange: string | null;
+  yearAlternatives: YearAlternative[];
+  otherDepartmentOfferings: DepartmentAlternative[];
+  isSampleOnlyAlternative: boolean;
+};
+
+function formatYearAlternativesSentence(
+  alternatives: readonly YearAlternative[],
+): string {
+  if (alternatives.length === 0) return "";
+  if (alternatives.length === 1) {
+    const alt = alternatives[0];
+    const verb = alt.counts.visible === 1 ? "is" : "are";
+    return `${alt.summary} ${verb} available in ${alt.year}.`;
   }
-  const qs = params.toString();
-  return qs ? `/papers?${qs}` : "/papers";
+  const totalCounts: PaperStatusCounts = alternatives.reduce(
+    (acc, alt) => ({
+      real: acc.real + alt.counts.real,
+      sample: acc.sample + alt.counts.sample,
+      visible: acc.visible + alt.counts.visible,
+      withdrawn: 0,
+    }),
+    { real: 0, sample: 0, visible: 0, withdrawn: 0 },
+  );
+  const yearsText = alternatives.map((a) => a.year).join(", ");
+  const verb = totalCounts.visible === 1 ? "is" : "are";
+  return `${formatAvailabilitySummary(totalCounts)} ${verb} available in ${yearsText}.`;
+}
+
+/**
+ * Single source of truth for zero-results messaging across headings, context
+ * text, and empty-state recovery. Reuses `filterPapers` and `applyResultsFilterAndSort`.
+ */
+export function analyzeZeroResults(
+  state: PaperRouteState,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+  invalidQueryFilters: readonly InvalidQueryFilter[] = [],
+): ZeroResultsAnalysis {
+  const visible = getVisiblePapers(papers);
+  const emptyCounts: PaperStatusCounts = {
+    real: 0,
+    sample: 0,
+    visible: 0,
+    withdrawn: 0,
+  };
+
+  if (invalidQueryFilters.length > 0) {
+    return {
+      scenario: "invalid-query",
+      heading: "Filter needs attention",
+      contextLine: "One or more filter values in the URL are invalid or contradictory.",
+      message:
+        "One or more filter values in the URL are invalid or contradictory. Remove the flagged filter or clear all filters to browse matching papers. We never substitute unrelated papers.",
+      baseCounts: emptyCounts,
+      baseYearRange: null,
+      yearAlternatives: [],
+      otherDepartmentOfferings: [],
+      isSampleOnlyAlternative: false,
+    };
+  }
+
+  const activeDepartment = state.department
+    ? validateDepartmentParam(state.department)
+    : undefined;
+  const activeSubject = state.subject
+    ? validateSubjectParam(state.subject, visible)
+    : undefined;
+  const departmentName = activeDepartment?.name ?? state.department ?? "";
+  const subjectName = activeSubject?.name ?? state.subject ?? "";
+  const examWord = state.exam ? state.exam.toLowerCase() : "";
+
+  // Scenario D: valid department + valid subject, but NO offering in that department.
+  if (activeDepartment && activeSubject) {
+    const relation = validateDeptCourseRelation(
+      activeDepartment.slug,
+      activeSubject.slug,
+      visible,
+    );
+    if (!relation) {
+      const otherDeptPapers = filterPapers(
+        { subject: activeSubject.slug },
+        visible,
+      );
+      const byDept = new Map<string, SamplePaper[]>();
+      for (const p of otherDeptPapers) {
+        if (p.department === activeDepartment.slug) continue;
+        const bucket = byDept.get(p.department);
+        if (bucket) bucket.push(p);
+        else byDept.set(p.department, [p]);
+      }
+      const otherDepartmentOfferings: DepartmentAlternative[] = Array.from(
+        byDept.entries(),
+      )
+        .map(([slug, items]) => {
+          const dept = getDepartmentBySlug(slug);
+          if (!dept) return null;
+          const counts = getPaperStatusCounts(items);
+          return {
+            department: dept,
+            subjectSlug: activeSubject.slug,
+            href: getDepartmentCourseUrl(dept.slug, activeSubject.slug),
+            counts,
+            summary: formatAvailabilitySummary(counts),
+          };
+        })
+        .filter((item): item is DepartmentAlternative => item !== null)
+        .sort((a, b) => a.department.name.localeCompare(b.department.name));
+
+      const altText =
+        otherDepartmentOfferings.length > 0
+          ? ` This subject is listed in ${otherDepartmentOfferings
+              .map((o) => `${o.department.name} (${o.summary})`)
+              .join(", ")}.`
+          : "";
+
+      return {
+        scenario: "invalid-dept-subject",
+        heading: `No ${subjectName} listings in ${departmentName}`,
+        contextLine: `${departmentName} does not have a recorded ${subjectName} offering in the archive.${altText}`,
+        message: `${departmentName} does not have any ${subjectName}${examWord ? ` ${examWord}` : ""} listings recorded in the archive.${altText} We never substitute another department's papers automatically.`,
+        baseCounts: emptyCounts,
+        baseYearRange: null,
+        yearAlternatives: [],
+        otherDepartmentOfferings,
+        isSampleOnlyAlternative:
+          otherDepartmentOfferings.length > 0 &&
+          otherDepartmentOfferings.every((o) => o.counts.real === 0),
+      };
+    }
+  }
+
+  // Base collection scope (dept, semester, subject, exam — ignoring narrowing filters year/teacher/section/status/q).
+  const baseScope: FilterSelection = {
+    department: state.department,
+    semester: state.semester,
+    subject: state.subject,
+    exam: state.exam,
+  };
+  const basePapers = filterPapers(baseScope, visible);
+  const baseCounts = getPaperStatusCounts(basePapers);
+  const baseYearRange = basePapers.length > 0 ? getYearRangeLabel(basePapers) : null;
+
+  const scopeLabelParts: string[] = [];
+  if (subjectName) scopeLabelParts.push(subjectName);
+  if (examWord) scopeLabelParts.push(examWord);
+  const scopeLabel =
+    scopeLabelParts.length > 0
+      ? scopeLabelParts.join(" ")
+      : departmentName || "this selection";
+
+  // Scenario A: base collection itself is empty.
+  if (baseCounts.visible === 0) {
+    const emptyHeading =
+      subjectName || examWord
+        ? `No ${scopeLabel} listings yet`
+        : activeDepartment
+          ? `No listings in ${departmentName} yet`
+          : "No listings available yet";
+    const emptyContext =
+      activeDepartment && subjectName
+        ? `No${examWord ? ` ${examWord}` : ""} listings have been added for ${subjectName} in ${departmentName} yet.`
+        : activeDepartment
+          ? `No${examWord ? ` ${examWord}` : ""} listings have been added for ${departmentName} yet.`
+          : "No listings have been added for this selection yet.";
+    return {
+      scenario: "empty-collection",
+      heading: emptyHeading,
+      contextLine: emptyContext,
+      message: `${emptyContext} You can request a paper or contribute one.`,
+      baseCounts,
+      baseYearRange: null,
+      yearAlternatives: [],
+      otherDepartmentOfferings: [],
+      isSampleOnlyAlternative: false,
+    };
+  }
+
+  // Scenario B: base collection HAS records, but extra filters narrowed matches to 0.
+  const yearAlternatives: YearAlternative[] = [];
+  if (state.year !== null) {
+    const withoutYear = applyResultsFilterAndSort(
+      { ...state, year: null },
+      visible,
+    ).matched;
+    const byYear = new Map<number, SamplePaper[]>();
+    for (const p of withoutYear) {
+      const bucket = byYear.get(p.year);
+      if (bucket) bucket.push(p);
+      else byYear.set(p.year, [p]);
+    }
+    for (const [year, items] of Array.from(byYear.entries()).sort(
+      (a, b) => b[0] - a[0],
+    )) {
+      const counts = getPaperStatusCounts(items);
+      yearAlternatives.push({
+        year,
+        counts,
+        summary: formatAvailabilitySummary(counts),
+      });
+    }
+  }
+
+  const yearSentence = formatYearAlternativesSentence(yearAlternatives);
+  const statusNote =
+    state.status === "Real" && baseCounts.real === 0 && baseCounts.sample > 0
+      ? ` Only ${formatAvailabilitySummary(baseCounts)} exist in this scope so far.`
+      : "";
+  const contextLine = `${departmentName ? `${departmentName} · ` : ""}${formatAvailabilitySummary(baseCounts)}${
+    baseYearRange ? ` (${baseYearRange})` : ""
+  } — 0 match your selected filters.`;
+
+  const isSampleOnlyAlt =
+    yearAlternatives.length > 0 &&
+    yearAlternatives.every((alt) => alt.counts.real === 0);
+
+  return {
+    scenario: "filtered-empty",
+    heading: `No ${scopeLabel} listings match your selected filters`,
+    contextLine,
+    message: `No ${scopeLabel} listings match your selected filters.${
+      yearSentence ? ` ${yearSentence}` : ""
+    }${statusNote} We never substitute unrelated papers.`,
+    baseCounts,
+    baseYearRange,
+    yearAlternatives,
+    otherDepartmentOfferings: [],
+    isSampleOnlyAlternative: isSampleOnlyAlt,
+  };
 }
 
 function normalizeSort(raw: string, q: string): SearchSort {
@@ -759,6 +1072,7 @@ export function buildResultsUrl(
 
   const teacher = input.teacher ? decodeTeacherQuery(input.teacher) : null;
   const section = input.section?.trim() || null;
+  const status = input.status ? validateStatusParam(input.status) : null;
 
   const defaultSort = getDefaultSort(q);
   const sort =
@@ -853,6 +1167,9 @@ export function buildResultsUrl(
   }
   if (section) {
     params.set("section", section);
+  }
+  if (status) {
+    params.set("status", status.toLowerCase());
   }
   if (sort !== defaultSort) {
     params.set("sort", sort);
@@ -1064,6 +1381,23 @@ export function parseResultsRoute(
     pushIssue("section", "conflict", sectionResolution.values);
   }
 
+  // 8. Status ("Real" or "Sample"; "Withdrawn" or unknown flagged invalid)
+  let status: PaperStatus | null = null;
+  const statusResolution = resolveRepeatedParam(
+    getAllQueryValues(queryParams, "status"),
+    (raw) => {
+      const parsed = validateStatusParam(raw);
+      return parsed ? { value: parsed, key: parsed } : null;
+    },
+  );
+  if (statusResolution.kind === "valid") {
+    status = statusResolution.value;
+  } else if (statusResolution.kind === "invalid") {
+    pushIssue("status", "invalid", statusResolution.values);
+  } else if (statusResolution.kind === "conflict") {
+    pushIssue("status", "conflict", statusResolution.values);
+  }
+
   const sort = normalizeSort(getFirstNonEmpty(queryParams, "sort"), q);
   const pageResolution = resolvePageParam(getAllQueryValues(queryParams, "page"));
 
@@ -1076,6 +1410,7 @@ export function parseResultsRoute(
       year,
       teacher,
       section,
+      status,
       q,
       sort,
       page: pageResolution.page,
@@ -1098,6 +1433,7 @@ function stateKeyToQueryKey(
     key === "year" ||
     key === "teacher" ||
     key === "section" ||
+    key === "status" ||
     key === "q"
   ) {
     return key;
@@ -1198,6 +1534,7 @@ export function toFilterSelection(state: PaperRouteState): FilterSelection {
     year: state.year,
     teacher: state.teacher,
     section: state.section,
+    status: state.status,
   };
 }
 

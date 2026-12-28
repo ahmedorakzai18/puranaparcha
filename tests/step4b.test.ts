@@ -72,6 +72,7 @@ function makePaper(
     },
     addedOrder: overrides.addedOrder ?? Number(overrides.id),
     topics: overrides.topics ?? [],
+    attachment: overrides.attachment,
     fileStatus: overrides.fileStatus ?? "No file attached yet",
     sourceStatus: overrides.sourceStatus ?? "Fixture source",
     solutionsStatus: overrides.solutionsStatus ?? "No solutions",
@@ -346,12 +347,20 @@ describe("Phase 1C: Status-aware visible content helpers", () => {
     const realNoFile = makePaper({
       id: "9101",
       status: "Real",
+      attachment: { state: "none", reference: null },
       fileStatus: "No file attached yet",
     });
     const availability = getPaperFileAvailabilityText(realNoFile);
     assert.equal(/download|pdf/i.test(availability), false);
     assert.equal(/sample/i.test(availability), false);
     assert.equal(availability, "No file attached yet");
+
+    const realMissingAttachment = makePaper({
+      id: "9103",
+      status: "Real",
+      fileStatus: "No file attached yet",
+    });
+    assert.equal(getPaperFileAvailabilityText(realMissingAttachment), "File unavailable");
 
     const withdrawn = makePaper({ id: "9102", status: "Withdrawn" });
     assert.match(getPaperFileAvailabilityText(withdrawn), /withdrawn/i);

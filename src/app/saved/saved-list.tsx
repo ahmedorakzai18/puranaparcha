@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   SAMPLE_PAPERS,
   formatCourseHeading,
@@ -25,6 +25,15 @@ type UndoState =
 
 const POPULAR_COURSES = getAllCourses();
 
+function subscribeOnline(callback: () => void) {
+  window.addEventListener("offline", callback);
+  window.addEventListener("online", callback);
+  return () => {
+    window.removeEventListener("offline", callback);
+    window.removeEventListener("online", callback);
+  };
+}
+
 export default function SavedList() {
   const {
     savedIds,
@@ -37,19 +46,11 @@ export default function SavedList() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [sortBy, setSortBy] = useState<SavedSort>("recent");
   const [undoState, setUndoState] = useState<UndoState>(null);
-  const [isOffline, setIsOffline] = useState(false);
-
-  useEffect(() => {
-    setIsOffline(!navigator.onLine);
-    const goOffline = () => setIsOffline(true);
-    const goOnline = () => setIsOffline(false);
-    window.addEventListener("offline", goOffline);
-    window.addEventListener("online", goOnline);
-    return () => {
-      window.removeEventListener("offline", goOffline);
-      window.removeEventListener("online", goOnline);
-    };
-  }, []);
+  const isOffline = useSyncExternalStore(
+    subscribeOnline,
+    () => !navigator.onLine,
+    () => false,
+  );
 
   if (!isHydrated) {
     return (

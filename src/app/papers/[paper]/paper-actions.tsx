@@ -10,6 +10,7 @@ type PaperActionsProps = {
   paperId: string;
   paperTitle: string;
   paperStatus: PaperStatus;
+  hasFile?: boolean;
   departmentSlug: string;
   course: string;
   examType: string;
@@ -21,6 +22,7 @@ export default function PaperActions({
   paperId,
   paperTitle,
   paperStatus,
+  hasFile = false,
   departmentSlug,
   course,
   examType,
@@ -99,15 +101,17 @@ export default function PaperActions({
             : "Share link"}
       </button>
 
-      <Link
-        href={requestHref}
-        onClick={() =>
-          track("request_click", { source: "paper_detail", paper_id: paperId })
-        }
-        className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 text-sm font-medium whitespace-nowrap text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
-      >
-        Request real copy
-      </Link>
+      {!(paperStatus === "Real" && hasFile) && (
+        <Link
+          href={requestHref}
+          onClick={() =>
+            track("request_click", { source: "paper_detail", paper_id: paperId })
+          }
+          className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 text-sm font-medium whitespace-nowrap text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
+        >
+          {paperStatus === "Sample" ? "Request real copy" : "Request a copy"}
+        </Link>
+      )}
 
       <Link
         href={reportHref}

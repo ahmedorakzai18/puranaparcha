@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 export default function GlobalError({
   error,
   retry,
@@ -52,7 +54,7 @@ export default function GlobalError({
             >
               Try again
             </button>
-            <a
+            <Link
               href="/"
               style={{
                 minHeight: "44px",
@@ -68,7 +70,7 @@ export default function GlobalError({
               }}
             >
               Back to Home
-            </a>
+            </Link>
           </div>
         </main>
       </body>
