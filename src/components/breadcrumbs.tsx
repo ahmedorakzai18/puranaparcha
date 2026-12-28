@@ -43,39 +43,43 @@ export default function Breadcrumbs({
         </Link>
       </div>
 
-      <nav aria-label="Breadcrumb" className="-mt-3 text-xs text-ink-muted">
+      <nav aria-label="Breadcrumb" className="-mt-3 min-w-0 text-xs text-ink-muted">
         {parentItem?.href && (
-          <div className="flex items-center gap-1.5 sm:hidden">
-            <span>In:</span>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:hidden">
+            <span className="shrink-0">In:</span>
             <Link
               href={parentItem.href}
-              className="inline-flex min-h-11 items-center font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 hover:text-ink"
+              className="inline-flex min-h-11 min-w-0 items-center font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 break-words hover:text-ink"
             >
               {parentItem.label}
             </Link>
           </div>
         )}
 
-        <ol className="hidden flex-wrap items-center gap-x-2 gap-y-1 sm:flex">
+        <ol className="hidden min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:flex">
           {items.map((item, index) => {
             const isLast = index === items.length - 1;
             return (
               <li
                 key={`${item.label}-${index}`}
-                className="flex items-center gap-2"
+                className="flex min-w-0 max-w-full items-center gap-2"
               >
-                {index > 0 && <span aria-hidden="true">/</span>}
+                {index > 0 && (
+                  <span aria-hidden="true" className="shrink-0">
+                    /
+                  </span>
+                )}
                 {item.href && !isLast ? (
                   <Link
                     href={item.href}
-                    className="py-1 font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 hover:text-ink hover:decoration-ink break-words"
+                    className="min-w-0 py-1 font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 break-words hover:text-ink hover:decoration-ink"
                   >
                     {item.label}
                   </Link>
                 ) : (
                   <span
                     aria-current={isLast ? "page" : undefined}
-                    className="py-1 font-semibold text-ink break-words"
+                    className="min-w-0 py-1 font-semibold text-ink break-words"
                   >
                     {item.label}
                   </span>
