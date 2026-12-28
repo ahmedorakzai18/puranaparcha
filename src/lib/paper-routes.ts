@@ -973,28 +973,28 @@ export function analyzeZeroResults(
 
     if (semesterLabel) {
       if (subjectName && activeDepartment) {
-        emptyHeading = `No ${subjectExamLabel} listings for ${semesterLabel} in ${departmentName} yet`;
+        emptyHeading = `${subjectExamLabel} unavailable in ${semesterLabel}`;
         emptyContext = `No${examWord ? ` ${examWord}` : ""} listings have been added for ${subjectName} in ${semesterLabel}, ${departmentName} yet.`;
       } else if (subjectName) {
-        emptyHeading = `No ${subjectExamLabel} listings for ${semesterLabel} yet`;
+        emptyHeading = `${subjectExamLabel} unavailable in ${semesterLabel}`;
         emptyContext = `No${examWord ? ` ${examWord}` : ""} listings have been added for ${subjectName} in ${semesterLabel} yet.`;
       } else if (activeDepartment) {
         emptyHeading = examWord
-          ? `No ${examWord} listings for ${semesterLabel} in ${departmentName} yet`
-          : `No listings for ${semesterLabel} in ${departmentName} yet`;
+          ? `${state.exam} not available here yet`
+          : "Nothing in this semester yet";
         emptyContext = `No${examWord ? ` ${examWord}` : ""} listings have been added for ${semesterLabel} in ${departmentName} yet.`;
       } else {
         emptyHeading = examWord
-          ? `No ${examWord} listings for ${semesterLabel} yet`
-          : "No listings are available for this semester yet";
+          ? `${state.exam} not available here yet`
+          : "Nothing in this semester yet";
         emptyContext = examWord
           ? `No ${examWord} listings have been added for ${semesterLabel} yet.`
           : `No listings have been added for ${semesterLabel} yet.`;
       }
     } else if (subjectExamLabel) {
       emptyHeading = activeDepartment
-        ? `No ${subjectExamLabel} listings in ${departmentName} yet`
-        : `No ${subjectExamLabel} listings yet`;
+        ? `${subjectExamLabel} not available in ${departmentName} yet`
+        : `${subjectExamLabel} not available yet`;
       emptyContext =
         activeDepartment && subjectName
           ? `No${examWord ? ` ${examWord}` : ""} listings have been added for ${subjectName} in ${departmentName} yet.`
@@ -1005,7 +1005,7 @@ export function analyzeZeroResults(
       emptyHeading = `No listings in ${departmentName} yet`;
       emptyContext = `No listings have been added for ${departmentName} yet.`;
     } else {
-      emptyHeading = "No listings available yet";
+      emptyHeading = "Archive is empty";
       emptyContext = "No listings have been added yet.";
     }
 
@@ -1077,7 +1077,7 @@ export function analyzeZeroResults(
       scenario: "filtered-empty",
       heading: "No real papers have been published yet",
       contextLine: `${scopeText === "the archive" ? "Archive status" : scopeText} — ${sampleOnlySentence}`,
-      message: `No real papers have been published yet. ${sampleOnlySentence} We never substitute sample listings for real papers.`,
+      message: `${sampleOnlySentence} We never substitute sample listings for real papers.`,
       baseCounts,
       baseYearRange,
       semesterAlternatives: [],
@@ -1096,14 +1096,11 @@ export function analyzeZeroResults(
     heading = "No listings match your selected filters";
   }
 
-  const matchPhrase = subjectExamLabel
-    ? `No ${subjectExamLabel} listings`
-    : isSampleFiltered
-      ? "No sample listings"
-      : "No listings";
-  const reasonPhrase = onlyYearNarrowed
-    ? `${matchPhrase} match your selected year.`
-    : `${matchPhrase} match your selected filters.`;
+  const filterGuidance = yearSentence
+    ? yearSentence
+    : onlyYearNarrowed
+      ? `No records are listed for ${state.year}.`
+      : "Try removing a filter to broaden your results.";
 
   const contextLine = `${departmentName ? `${departmentName} · ` : ""}${formatAvailabilitySummary(baseCounts)}${
     baseYearRange ? ` (${baseYearRange})` : ""
@@ -1113,7 +1110,7 @@ export function analyzeZeroResults(
     scenario: "filtered-empty",
     heading,
     contextLine,
-    message: `${reasonPhrase}${yearSentence ? ` ${yearSentence}` : ""} We never substitute unrelated papers.`,
+    message: `${filterGuidance} We never substitute unrelated papers.`,
     baseCounts,
     baseYearRange,
     semesterAlternatives: [],

@@ -385,6 +385,44 @@ export function buildSearchHref(filters: Partial<SearchFilters>): string {
   return qs ? `/search?${qs}` : "/search";
 }
 
+/**
+ * Checks whether a query parameter key matches an invalid search filter key,
+ * treating `subject` and legacy `course` as equivalent aliases in both directions.
+ */
+export function matchesInvalidSearchKey(
+  paramKey: string,
+  invalidKey: string,
+): boolean {
+  const lower = paramKey.trim().toLowerCase();
+  const target = invalidKey.trim().toLowerCase();
+  if (lower === target) return true;
+  if (
+    (target === "subject" || target === "course") &&
+    (lower === "subject" || lower === "course")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Builds a /search URL with an invalid filter key (and any alias, e.g. both
+ * `subject` and `course`) removed, resetting `page` while preserving all other params.
+ */
+export function removeInvalidSearchFilterHref(
+  searchParams: URLSearchParams,
+  targetKey: string,
+): string {
+  const next = new URLSearchParams();
+  for (const [k, v] of searchParams.entries()) {
+    if (matchesInvalidSearchKey(k, targetKey)) continue;
+    if (k.trim().toLowerCase() === "page") continue;
+    next.append(k, v);
+  }
+  const qs = next.toString();
+  return qs ? `/search?${qs}` : "/search";
+}
+
 function compactText(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }

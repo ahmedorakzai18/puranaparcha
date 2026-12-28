@@ -286,7 +286,7 @@ export default function CourseFilters({
           <section className="flex flex-col items-start gap-4 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5 sm:py-7">
             <div className="flex flex-col gap-1.5">
               <h2 className="text-base font-semibold text-ink">
-                No {selectedExam.toLowerCase()} papers yet
+                {selectedExam} not added yet
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-ink-secondary">
                 No {selectedExam.toLowerCase()} listings are recorded for{" "}

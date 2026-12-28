@@ -189,14 +189,18 @@ function isValidInternalFilePath(rawPath: string): boolean {
   if (!rawPath.startsWith("/") || rawPath.startsWith("//")) return false;
   if (rawPath.length < 2) return false;
   if (rawPath.includes("..")) return false;
+  const pathWithoutQueryOrHash = rawPath.split(/[?#]/)[0] ?? "";
+  if (pathWithoutQueryOrHash.length < 2) return false;
   let decodedPath: string;
   try {
-    decodedPath = decodeURIComponent(rawPath);
+    decodedPath = decodeURIComponent(pathWithoutQueryOrHash);
   } catch {
     return false;
   }
   if (decodedPath.includes("..")) return false;
-  if (isKnownAppNavigationPath(decodedPath)) return false;
+  const decodedPathOnly = decodedPath.split(/[?#]/)[0] ?? "";
+  if (decodedPathOnly.length < 2) return false;
+  if (isKnownAppNavigationPath(decodedPathOnly)) return false;
   return true;
 }
 

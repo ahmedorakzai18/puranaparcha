@@ -29,7 +29,9 @@ import {
   buildSearchHref,
   getAutocompleteSuggestions,
   hasActiveFilters,
+  matchesInvalidSearchKey,
   parseSearchFilters,
+  removeInvalidSearchFilterHref,
   runSearch,
   setSearchInputDraft,
   syncSearchInputWithUrl,
@@ -52,28 +54,6 @@ function formatInvalidSearchFilter(item: InvalidSearchFilter): string {
   return `Invalid ${item.key}: ${joined}`;
 }
 
-function matchesInvalidKey(paramKey: string, invalidKey: string): boolean {
-  const lower = paramKey.trim().toLowerCase();
-  const target = invalidKey.trim().toLowerCase();
-  if (lower === target) return true;
-  if (target === "subject" && lower === "course") return true;
-  return false;
-}
-
-function removeQueryKeyPreservingOthers(
-  searchParams: URLSearchParams,
-  targetKey: string,
-): string {
-  const next = new URLSearchParams();
-  for (const [k, v] of searchParams.entries()) {
-    if (matchesInvalidKey(k, targetKey)) continue;
-    if (k.trim().toLowerCase() === "page") continue;
-    next.append(k, v);
-  }
-  const qs = next.toString();
-  return qs ? `/search?${qs}` : "/search";
-}
-
 function buildSearchHrefPreservingInvalid(
   next: SearchFilters,
   currentParams: URLSearchParams,
@@ -94,7 +74,7 @@ function buildSearchHrefPreservingInvalid(
     params.delete(item.key);
     if (item.key === "subject") params.delete("course");
     for (const [k, v] of currentParams.entries()) {
-      if (matchesInvalidKey(k, item.key) && v.trim()) {
+      if (matchesInvalidSearchKey(k, item.key) && v.trim()) {
         params.append(
           item.key === "subject" ? k.trim().toLowerCase() : item.key,
           v,
@@ -231,7 +211,7 @@ export default function SearchClient() {
   function handleRemoveInvalidFilter(key: InvalidSearchFilterKey) {
     setDropdownOpen(false);
     setActiveIndex(-1);
-    router.push(removeQueryKeyPreservingOthers(searchParams, key));
+    router.push(removeInvalidSearchFilterHref(searchParams, key));
   }
 
   function handleClearAll() {
