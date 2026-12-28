@@ -590,7 +590,12 @@ describe("Step 4B.2 Attachment limited correction", () => {
     const realWithRef = makePaper({
       id: "9902",
       status: "Real",
-      attachment: { state: "available", reference: "/files/demo-placeholder.pdf" },
+      attachment: {
+        state: "available",
+        reference: "/files/demo-placeholder.pdf",
+        storageKey: "imsciences/se/cs-201/2025-midterm-v1.pdf",
+        storageKeyVerified: true,
+      },
       fileStatus: "PDF uploaded and ready",
     });
     assert.equal(hasAttachedFile(realWithRef), true);

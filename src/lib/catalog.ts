@@ -3,7 +3,9 @@ export type PaperStatus = "Sample" | "Real" | "Withdrawn";
 
 export const PAPER_STATUSES: PaperStatus[] = ["Sample", "Real", "Withdrawn"];
 
-export function isWithdrawnPaper(paper: SamplePaper): boolean {
+export function isWithdrawnPaper(
+  paper: SamplePaper | RealPaperRecord,
+): boolean {
   return paper.status === "Withdrawn";
 }
 
@@ -130,10 +132,107 @@ export function formatMatchCountLabel(
  */
 export type AttachmentState = "none" | "pending" | "available" | "unavailable";
 
+/**
+ * Versioned private R2 object key format:
+ * `{institute}/{dept}/{course}/{year}-{exam}-v{version}.pdf`
+ * Example: `"imsciences/se/csc-406/2025-midterm-v1.pdf"`
+ * Never a public URL or leading-slash path.
+ */
+export type StorageKey =
+  `${string}/${string}/${string}/${string}-v${number}.pdf`;
+
+/** 64-character lowercase hexadecimal SHA-256 digest string. */
+export type Sha256Hex = string;
+
+export type PaperCompleteness = "Complete" | "Partial";
+
+export type FieldConfidence = "Verified" | "Corroborated" | "Unknown";
+
+export type ProvenanceSourceType =
+  | "student-scan"
+  | "student-photo"
+  | "department-handout"
+  | "official-portal"
+  | "digital-original"
+  | "other";
+
+export type RealPaperFieldConfidence = {
+  courseCode: FieldConfidence;
+  semester: FieldConfidence;
+  academicTerm: FieldConfidence;
+  year: FieldConfidence;
+  examType: FieldConfidence;
+  teacher: FieldConfidence;
+  section: FieldConfidence;
+  completeness: FieldConfidence;
+};
+
+/**
+ * Reserved numeric ID strategy (distinct, stable, never reused):
+ * - Sample listings: 1001–1999 (currently 1001–1012 used).
+ * - Real papers: 10001 and upward (5+ digits, strictly monotonic, never reused
+ *   even after withdrawal so legacy links always resolve safely).
+ */
+export const SAMPLE_ID_MIN = 1001;
+export const SAMPLE_ID_MAX = 1999;
+export const REAL_PAPER_ID_MIN = 10001;
+
+const REAL_PAPER_ID_RE = /^[1-9]\d{4,}$/;
+
+/** Validates that an ID belongs to the stable Real paper range (>= 10001). */
+export function isValidRealPaperId(id: unknown): id is string {
+  if (typeof id !== "string" || !REAL_PAPER_ID_RE.test(id)) {
+    return false;
+  }
+  return Number(id) >= REAL_PAPER_ID_MIN;
+}
+
+const STORAGE_KEY_RE =
+  /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*\/(?:19|20|21)\d{2}(?:-[a-z0-9]+)+-v[1-9]\d*\.pdf$/;
+const MAX_STORAGE_KEY_LENGTH = 200;
+
+/**
+ * Validates that a string is a versioned private R2 object key:
+ * - Lowercase alphanumeric hyphenated segments only
+ * - Exactly 4 path segments: `{institute}/{dept}/{course}/{year}-{exam}-v{n}.pdf`
+ * - Version starts at v1; `.pdf` extension required
+ * - Rejects URLs, schemes, leading slashes, query/hash, traversal, encoding, and whitespace
+ */
+export function isValidStorageKey(value: unknown): value is StorageKey {
+  if (typeof value !== "string") return false;
+  if (!value || value !== value.trim()) return false;
+  if (value.length > MAX_STORAGE_KEY_LENGTH) return false;
+  if (
+    value.startsWith("/") ||
+    value.includes("://") ||
+    value.includes("..") ||
+    value.includes("//") ||
+    value.includes("\\") ||
+    value.includes("?") ||
+    value.includes("#") ||
+    value.includes("%") ||
+    /[\s\u0000-\u001f\u007f]/.test(value)
+  ) {
+    return false;
+  }
+  return STORAGE_KEY_RE.test(value);
+}
+
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+
+/** Validates a 64-character lowercase hexadecimal SHA-256 digest. */
+export function isValidSha256(value: unknown): value is Sha256Hex {
+  return typeof value === "string" && SHA256_HEX_RE.test(value);
+}
+
 export type PaperAttachment = {
   state: AttachmentState;
-  /** Validated safe internal path ("/...") or "https://" URL; required for "available". */
-  reference: string | null;
+  /** Legacy/non-R2 metadata reference; never sufficient by itself for "available". */
+  reference?: string | null;
+  /** Versioned private R2 object key; required with storageKeyVerified=true for "available". */
+  storageKey?: StorageKey | null;
+  /** True only after the private R2 object key has been verified for availability. */
+  storageKeyVerified?: boolean;
 };
 
 const VALID_ATTACHMENT_STATES = new Set<AttachmentState>([
@@ -244,9 +343,13 @@ export function isValidFileReference(reference: unknown): reference is string {
  * - Withdrawn papers are always "unavailable".
  * - Sample papers and unrecognized statuses can never expose files ("none").
  * - Missing, malformed, or unknown attachment metadata defaults to "unavailable".
- * - "available" requires an explicit valid reference; otherwise fails closed to "unavailable".
+ * - "available" requires Real status + storageKeyVerified === true + a valid
+ *   private R2 storageKey (matching record.storageKey if both are present).
+ *   Legacy `reference` paths and free-text `fileStatus` never enable availability.
  */
-export function getAttachmentState(paper: SamplePaper): AttachmentState {
+export function getAttachmentState(
+  paper: SamplePaper | RealPaperRecord,
+): AttachmentState {
   if (isWithdrawnPaper(paper)) {
     return "unavailable";
   }
@@ -264,23 +367,42 @@ export function getAttachmentState(paper: SamplePaper): AttachmentState {
     return "unavailable";
   }
   if (attachment.state === "available") {
-    return isValidFileReference(attachment.reference)
-      ? "available"
-      : "unavailable";
+    const recordStorageKey =
+      "storageKey" in paper ? paper.storageKey : undefined;
+    const attachmentStorageKey = attachment.storageKey;
+    const effectiveKey = attachmentStorageKey ?? recordStorageKey;
+    if (
+      attachment.storageKeyVerified !== true ||
+      !isValidStorageKey(effectiveKey)
+    ) {
+      return "unavailable";
+    }
+    if (
+      attachmentStorageKey !== undefined &&
+      attachmentStorageKey !== null &&
+      recordStorageKey !== undefined &&
+      recordStorageKey !== null &&
+      attachmentStorageKey !== recordStorageKey
+    ) {
+      return "unavailable";
+    }
+    return "available";
   }
   return attachment.state;
 }
 
 /**
  * Reports file availability strictly from the explicit typed attachment state
- * and validated reference. Never infers availability from free-text `fileStatus`
- * or `status === "Real"`.
+ * and verified private R2 storageKey. Never infers availability from free-text
+ * `fileStatus`, legacy `reference`, or `status === "Real"`.
  */
-export function hasAttachedFile(paper: SamplePaper): boolean {
+export function hasAttachedFile(paper: SamplePaper | RealPaperRecord): boolean {
   return getAttachmentState(paper) === "available";
 }
 
-export function getPaperFileAvailabilityText(paper: SamplePaper): string {
+export function getPaperFileAvailabilityText(
+  paper: SamplePaper | RealPaperRecord,
+): string {
   if (isWithdrawnPaper(paper)) {
     return "Unavailable (withdrawn)";
   }
@@ -450,6 +572,22 @@ export type PaperProvenance = {
   verification: string;
 };
 
+/**
+ * Extended provenance metadata for internal server-only Real paper records.
+ * Keeps `source`, `recordedDate`, and `verification` compatible with public views.
+ */
+export type RealPaperProvenance = PaperProvenance & {
+  sourceType: ProvenanceSourceType;
+  /** ISO date (YYYY-MM-DD) when the raw paper was collected. */
+  collectedDate: string;
+  cleanedBy: string | null;
+  verifiedBy: string | null;
+  /** ISO date (YYYY-MM-DD) when metadata and file were verified; null if unverified. */
+  verifiedDate: string | null;
+  confidenceNotes: string | null;
+  fieldConfidence: RealPaperFieldConfidence;
+};
+
 export type SamplePaper = {
   /** Stable flat ID (numeric string) used in URLs and local storage. */
   id: string;
@@ -486,6 +624,14 @@ export type SamplePaper = {
   /** Deterministic insertion index for honest "Recently added" sorting. */
   addedOrder: number;
   topics: string[];
+  /** Optional completeness indicator for Real paper records. */
+  completeness?: PaperCompleteness;
+  /** Optional verified page count for Real paper records. */
+  pageCount?: number | null;
+  /** Optional PDF byte size for Real paper records. */
+  fileSizeBytes?: number | null;
+  /** Optional lowercase 64-char hex SHA-256 checksum for Real paper records. */
+  sha256?: Sha256Hex | null;
   /** Explicit typed attachment availability state (authoritative; never inferred from fileStatus). */
   attachment?: PaperAttachment;
   /** Descriptive copy only; never used to enable file access or downloads. */
@@ -494,6 +640,87 @@ export type SamplePaper = {
   solutionsStatus: string;
   updatedStatus: string;
 };
+
+/**
+ * Full server-only schema for Real (and withdrawn Real) past paper records.
+ * `withdrawnReason`, `storageKey`, and extended provenance stay server-side
+ * and must be stripped via `toPublicPaper()` before reaching client code.
+ */
+export type RealPaperRecord = Omit<SamplePaper, "status" | "provenance"> & {
+  status: "Real" | "Withdrawn";
+  completeness: PaperCompleteness;
+  pageCount: number | null;
+  fileSizeBytes: number | null;
+  sha256: Sha256Hex | null;
+  /** Versioned private R2 object key; null if metadata-only (no file yet). */
+  storageKey: StorageKey | null;
+  provenance: RealPaperProvenance;
+  /** Internal-only moderation/withdrawal reason. Never expose publicly. */
+  withdrawnReason?: string | null;
+};
+
+/** Public-safe projection guaranteed to omit `withdrawnReason` and private R2 `storageKey`. */
+export type PublicPaper = SamplePaper;
+
+/**
+ * Projects a SamplePaper or internal RealPaperRecord into a public-safe object:
+ * - Never includes `withdrawnReason`
+ * - Never includes private R2 `storageKey` or `storageKeyVerified`
+ * - Never leaks internal provenance fields (`confidenceNotes`, `cleanedBy`, `verifiedBy`, etc.)
+ * - Fails closed on public `attachment.state` (never marks "available" without a server R2 route)
+ */
+export function toPublicPaper(paper: SamplePaper | RealPaperRecord): PublicPaper {
+  const derivedState = getAttachmentState(paper);
+  const publicAttachment: PaperAttachment = {
+    state: derivedState === "available" ? "unavailable" : derivedState,
+    reference: null,
+  };
+  const base: PublicPaper = {
+    id: paper.id,
+    legacyId: paper.legacyId,
+    slug: paper.slug,
+    institute: paper.institute,
+    title: paper.title,
+    department: paper.department,
+    courseCode: paper.courseCode,
+    normalizedCourseCode: paper.normalizedCourseCode,
+    course: paper.course,
+    courseSlug: paper.courseSlug,
+    courseAliases: [...paper.courseAliases],
+    semester: paper.semester,
+    year: paper.year,
+    academicTerm: paper.academicTerm,
+    examType: paper.examType,
+    teacher: paper.teacher,
+    section: paper.section,
+    status: paper.status,
+    provenance: {
+      source: paper.provenance.source,
+      recordedDate: paper.provenance.recordedDate,
+      verification: paper.provenance.verification,
+    },
+    addedOrder: paper.addedOrder,
+    topics: [...paper.topics],
+    attachment: publicAttachment,
+    fileStatus: paper.fileStatus,
+    sourceStatus: paper.sourceStatus,
+    solutionsStatus: paper.solutionsStatus,
+    updatedStatus: paper.updatedStatus,
+  };
+  if (paper.completeness !== undefined) {
+    base.completeness = paper.completeness;
+  }
+  if (paper.pageCount !== undefined) {
+    base.pageCount = paper.pageCount;
+  }
+  if (paper.fileSizeBytes !== undefined) {
+    base.fileSizeBytes = paper.fileSizeBytes;
+  }
+  if (paper.sha256 !== undefined) {
+    base.sha256 = paper.sha256;
+  }
+  return base;
+}
 
 export type CourseSummary = {
   courseSlug: string;

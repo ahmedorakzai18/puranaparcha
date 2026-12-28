@@ -606,7 +606,12 @@ describe("Step 4B.3 P2: Same-origin file reference validation", () => {
       const realPaper = makePaper({
         id: "9910",
         status: "Real",
-        attachment: { state: "available", reference: ref },
+        attachment: {
+          state: "available",
+          reference: ref,
+          storageKey: "imsciences/se/cs-201/2025-midterm-v1.pdf",
+          storageKeyVerified: true,
+        },
       });
       assert.equal(hasAttachedFile(realPaper), true);
       assert.equal(getAttachmentState(realPaper), "available");

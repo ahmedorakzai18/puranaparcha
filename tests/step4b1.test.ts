@@ -551,7 +551,12 @@ describe("P4: Explicit typed attachment availability model", () => {
     const validInternal = makePaper({
       id: "8311",
       status: "Real",
-      attachment: { state: "available", reference: "/files/demo-placeholder.pdf" },
+      attachment: {
+        state: "available",
+        reference: "/files/demo-placeholder.pdf",
+        storageKey: "imsciences/se/cs-201/2025-midterm-v1.pdf",
+        storageKeyVerified: true,
+      },
     });
     assert.equal(hasAttachedFile(validInternal), true);
     assert.equal(
@@ -562,7 +567,12 @@ describe("P4: Explicit typed attachment availability model", () => {
     const validHttps = makePaper({
       id: "8312",
       status: "Real",
-      attachment: { state: "available", reference: "https://archive.example.org/p.pdf" },
+      attachment: {
+        state: "available",
+        reference: "https://archive.example.org/p.pdf",
+        storageKey: "imsciences/se/cs-201/2025-final-v1.pdf",
+        storageKeyVerified: true,
+      },
     });
     assert.equal(hasAttachedFile(validHttps), true);
 
