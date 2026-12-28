@@ -1,7 +1,6 @@
 import {
   DEPARTMENTS,
   EXAM_TYPES,
-  PAPER_STATUSES,
   SAMPLE_PAPERS,
   STANDARD_SEMESTERS,
   editDistance,
@@ -21,6 +20,10 @@ import {
   getSemesterByValue,
   getVisiblePapers,
   normalizeCourseCode,
+  parseExamSegment,
+  validateDepartmentValue,
+  validateVisibleStatus,
+  validateYearValue,
   type ExamType,
   type PaperStatus,
   type SamplePaper,
@@ -30,6 +33,46 @@ import {
 export type SearchSort = "best" | "year" | "course" | "recent";
 
 export const PAGE_SIZE = 20;
+
+export type InvalidSearchFilterKey =
+  | "dept"
+  | "exam"
+  | "year"
+  | "semester"
+  | "status";
+
+export type InvalidSearchFilter = {
+  key: InvalidSearchFilterKey;
+  values: string[];
+};
+
+export type SearchInputState = {
+  urlKey: string;
+  value: string;
+};
+
+/**
+ * Pure search input state sync:
+ * - Same urlKey (typing or component rerender): preserves the current input value/draft.
+ * - Different urlKey (submit, clear, chip removal, link nav, Back/Forward): syncs to urlQuery.
+ */
+export function syncSearchInputWithUrl(
+  state: SearchInputState,
+  urlKey: string,
+  urlQuery: string,
+): SearchInputState {
+  if (state.urlKey === urlKey) {
+    return state;
+  }
+  return { urlKey, value: urlQuery };
+}
+
+export function setSearchInputDraft(
+  urlKey: string,
+  value: string,
+): SearchInputState {
+  return { urlKey, value };
+}
 
 export type SearchFilters = {
   q: string;
@@ -43,6 +86,7 @@ export type SearchFilters = {
   status: PaperStatus[];
   sort: SearchSort;
   page: number;
+  invalidFilters?: InvalidSearchFilter[];
 };
 
 export type FacetOption<T extends string = string> = {
@@ -177,57 +221,82 @@ export function parseSearchFilters(
   params: URLSearchParams | Record<string, string | string[] | undefined>,
 ): SearchFilters {
   const q = getSingleParam(params, "q").trim();
+  const invalidFilters: InvalidSearchFilter[] = [];
 
-  const dept = Array.from(
-    new Set(
-      parseListParam(params, "dept")
-        .map((raw) => getDepartmentBySlug(raw)?.slug ?? raw.toLowerCase())
-        .filter((slug) => DEPARTMENTS.some((d) => d.slug === slug)),
-    ),
-  );
+  const pushInvalid = (key: InvalidSearchFilterKey, values: string[]) => {
+    const unique = Array.from(new Set(values));
+    if (unique.length > 0) {
+      invalidFilters.push({ key, values: unique });
+    }
+  };
 
-  const exam = Array.from(
-    new Set(
-      parseListParam(params, "exam")
-        .map((raw) => {
-          const lower = raw.toLowerCase();
-          if (lower === "midterm" || lower === "mid") return "Midterm" as const;
-          if (lower === "final") return "Final" as const;
-          return null;
-        })
-        .filter((value): value is ExamType => value !== null),
-    ),
-  );
+  const deptValid: string[] = [];
+  const deptInvalid: string[] = [];
+  for (const raw of parseListParam(params, "dept")) {
+    const matched = validateDepartmentValue(raw);
+    if (matched) {
+      if (!deptValid.includes(matched.slug)) deptValid.push(matched.slug);
+    } else {
+      deptInvalid.push(raw);
+    }
+  }
+  pushInvalid("dept", deptInvalid);
 
-  const year = Array.from(
-    new Set(
-      parseListParam(params, "year")
-        .filter((raw) => /^\d{4}$/.test(raw))
-        .map((raw) => Number(raw)),
-    ),
-  ).sort((a, b) => b - a);
+  const examValid: ExamType[] = [];
+  const examInvalid: string[] = [];
+  for (const raw of parseListParam(params, "exam")) {
+    const parsed = parseExamSegment(raw);
+    if (parsed) {
+      if (!examValid.includes(parsed)) examValid.push(parsed);
+    } else {
+      examInvalid.push(raw);
+    }
+  }
+  pushInvalid("exam", examInvalid);
+
+  const yearValid: number[] = [];
+  const yearInvalid: string[] = [];
+  for (const raw of parseListParam(params, "year")) {
+    const parsed = validateYearValue(raw);
+    if (parsed !== null) {
+      if (!yearValid.includes(parsed)) yearValid.push(parsed);
+    } else {
+      yearInvalid.push(raw);
+    }
+  }
+  yearValid.sort((a, b) => b - a);
+  pushInvalid("year", yearInvalid);
 
   const course = parseListParam(params, "course").map((c) => c.toLowerCase());
 
-  const semester = Array.from(
-    new Set(
-      parseListParam(params, "semester").map(
-        (raw) => getSemesterByValue(raw)?.label ?? raw,
-      ),
-    ),
-  );
+  const semesterValid: string[] = [];
+  const semesterInvalid: string[] = [];
+  for (const raw of parseListParam(params, "semester")) {
+    const matched = getSemesterByValue(raw);
+    if (matched) {
+      if (!semesterValid.includes(matched.label)) {
+        semesterValid.push(matched.label);
+      }
+    } else {
+      semesterInvalid.push(raw);
+    }
+  }
+  pushInvalid("semester", semesterInvalid);
 
   const teacher = parseListParam(params, "teacher");
   const section = parseListParam(params, "section");
 
-  const statusByLower = new Map(PAPER_STATUSES.map((s) => [s.toLowerCase(), s]));
-  const status = Array.from(
-    new Set(
-      parseListParam(params, "status")
-        .map((s) => statusByLower.get(s.toLowerCase()))
-        .filter((s): s is PaperStatus => s !== undefined),
-    ),
-  );
+  const statusValid: PaperStatus[] = [];
+  const statusInvalid: string[] = [];
+  for (const raw of parseListParam(params, "status")) {
+    const parsed = validateVisibleStatus(raw);
+    if (parsed) {
+      if (!statusValid.includes(parsed)) statusValid.push(parsed);
+    } else {
+      statusInvalid.push(raw);
+    }
+  }
+  pushInvalid("status", statusInvalid);
 
   const rawSort = getSingleParam(params, "sort").toLowerCase();
   const sort: SearchSort =
@@ -245,16 +314,17 @@ export function parseSearchFilters(
 
   return {
     q,
-    dept,
-    exam,
-    year,
+    dept: deptValid,
+    exam: examValid,
+    year: yearValid,
     course,
-    semester,
+    semester: semesterValid,
     teacher,
     section,
-    status,
+    status: statusValid,
     sort,
     page,
+    ...(invalidFilters.length > 0 ? { invalidFilters } : {}),
   };
 }
 
@@ -690,15 +760,18 @@ export function runSearch(
   papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): SearchResult {
   const visiblePapers = getVisiblePapers(papers);
+  const hasInvalid = Boolean(
+    filters.invalidFilters && filters.invalidFilters.length > 0,
+  );
   let effectiveQuery = filters.q;
   let appliedCorrection: string | null = null;
 
-  let matched = visiblePapers.filter((paper) =>
-    matchesFacetFilters(paper, filters),
-  );
+  let matched = hasInvalid
+    ? []
+    : visiblePapers.filter((paper) => matchesFacetFilters(paper, filters));
 
-  // If exact query returned 0 matches, try spelling-tolerant correction WITHOUT mutating filters.q
-  if (matched.length === 0 && filters.q) {
+  // If exact query returned 0 matches (and no invalid filters), try spelling-tolerant correction WITHOUT mutating filters.q
+  if (!hasInvalid && matched.length === 0 && filters.q) {
     const corrected = suggestCorrectedQuery(filters.q, visiblePapers);
     if (corrected) {
       const correctedFilters: SearchFilters = { ...filters, q: corrected };
@@ -833,8 +906,8 @@ export function runSearch(
     })),
   };
 
-  const deptSearchLower = effectiveQuery.toLowerCase();
-  const deptCompact = compactText(effectiveQuery);
+  const deptSearchLower = hasInvalid ? "" : effectiveQuery.toLowerCase();
+  const deptCompact = hasInvalid ? "" : compactText(effectiveQuery);
   const matchingDepartments = deptSearchLower
     ? DEPARTMENTS.filter((dept) => {
         const text = [dept.name, dept.slug, ...dept.aliases]
@@ -849,7 +922,7 @@ export function runSearch(
 
   // Blocking filter analysis when zero results
   const blockingSuggestions: BlockingFilterSuggestion[] = [];
-  if (total === 0) {
+  if (total === 0 && !hasInvalid) {
     const checkList: Array<{
       facet: BlockingFilterSuggestion["facet"];
       active: boolean;
@@ -1210,7 +1283,8 @@ export function splitForHighlight(
 
 export function hasActiveFilters(filters: SearchFilters): boolean {
   return Boolean(
-    filters.q ||
+    (filters.invalidFilters && filters.invalidFilters.length > 0) ||
+      filters.q ||
       filters.dept.length > 0 ||
       filters.exam.length > 0 ||
       filters.year.length > 0 ||

@@ -1311,6 +1311,36 @@ export default function PapersBrowser({
               </p>
             </div>
 
+            {zeroAnalysis && zeroAnalysis.semesterAlternatives.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs font-semibold text-ink">
+                  Available in other semesters:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {zeroAnalysis.semesterAlternatives.map((alt) => (
+                    <Link
+                      key={`alt-sem-${alt.semester}`}
+                      href={alt.href}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                    >
+                      <span>Browse {alt.semester}</span>
+                      <span className="tabular-nums text-highlight-text">
+                        ({alt.summary})
+                      </span>
+                    </Link>
+                  ))}
+                  {activeDepartment && deptVisiblePapers.length > 0 && (
+                    <Link
+                      href={getDepartmentPath(activeDepartment.slug)}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
+                    >
+                      View all {activeDepartment.name}
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
+
             {zeroAnalysis && zeroAnalysis.yearAlternatives.length > 0 && (
               <div className="flex flex-col gap-2">
                 <p className="text-xs font-semibold text-ink">

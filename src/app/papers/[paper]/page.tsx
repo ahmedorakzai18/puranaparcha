@@ -194,7 +194,7 @@ export default async function PaperDetailPage({
     { name: "Home", path: "/" },
     { name: "Departments", path: "/papers" },
     { name: departmentName, path: getDepartmentPath(paper.department) },
-    { name: paper.course, path: coursePath },
+    { name: courseHeading, path: coursePath },
     { name: paper.examType, path: courseExamPath },
     { name: String(paper.year), path: canonicalPath },
   ];
@@ -402,7 +402,7 @@ export default async function PaperDetailPage({
         </h2>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-secondary">
           {fileAttached
-            ? "A validated file reference is recorded for this listing. Direct file viewer and download delivery are not enabled in this build."
+            ? "A file reference is recorded for this listing. Document verification, file viewer, and download delivery are not enabled in this build."
             : isSample
               ? "No file or scan is attached to this sample listing yet. Real files will only appear after student submission and review."
               : attachmentState === "pending"
@@ -461,7 +461,8 @@ export default async function PaperDetailPage({
           </div>
         </dl>
         <p className="text-xs text-ink-muted">
-          Solutions: {paper.solutionsStatus}. File status: {paper.fileStatus}.
+          Solutions: {paper.solutionsStatus}. File availability:{" "}
+          {fileAvailabilityText}.
         </p>
       </section>
 

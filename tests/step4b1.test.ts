@@ -554,7 +554,10 @@ describe("P4: Explicit typed attachment availability model", () => {
       attachment: { state: "available", reference: "/files/demo-placeholder.pdf" },
     });
     assert.equal(hasAttachedFile(validInternal), true);
-    assert.equal(getPaperFileAvailabilityText(validInternal), "File attached");
+    assert.equal(
+      getPaperFileAvailabilityText(validInternal),
+      "File reference recorded",
+    );
 
     const validHttps = makePaper({
       id: "8312",

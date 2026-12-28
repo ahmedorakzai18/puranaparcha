@@ -484,17 +484,21 @@ export function buildDetailMetadataCopy(
   );
   const distinguisherSuffix = distinguisher ? ` (${distinguisher})` : "";
 
+  const titleParts = [
+    `${heading} ${paper.examType} ${paper.year}${distinguisherSuffix}`,
+  ];
+  if (deptLabel) {
+    titleParts.push(deptLabel);
+  }
   if (paper.status === "Real") {
-    const titleBase = deptLabel
-      ? `${heading} ${paper.examType} ${paper.year}${distinguisherSuffix} - ${deptLabel}`
-      : `${heading} ${paper.examType} ${paper.year}${distinguisherSuffix}`;
     return {
-      title: `${titleBase} | ${SITE_NAME}`,
+      title: `${titleParts.join(" - ")} | ${SITE_NAME}`,
       description: `Past paper listing #${paper.id} for ${heading} ${paper.examType} ${paper.year}${distinguisherSuffix}${deptLabel ? ` (${deptLabel})` : ""}. ${fileAvailability}.`,
     };
   }
+  titleParts.push("Sample Listing");
   return {
-    title: `${heading} ${paper.examType} ${paper.year}${distinguisherSuffix} - Sample Listing | ${SITE_NAME}`,
+    title: `${titleParts.join(" - ")} | ${SITE_NAME}`,
     description: `Preview sample listing #${paper.id} for ${heading} ${paper.examType} ${paper.year}${distinguisherSuffix}${deptLabel ? ` (${deptLabel})` : ""}. Real paper file is not published yet.`,
   };
 }

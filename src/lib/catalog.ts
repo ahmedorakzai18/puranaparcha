@@ -144,9 +144,52 @@ const VALID_ATTACHMENT_STATES = new Set<AttachmentState>([
 ]);
 
 /**
- * Validates that a file reference is a safe internal relative path (not "//",
- * no traversal, no whitespace/control chars) or a strict https:// URL.
- * Rejects placeholders, empty strings, javascript:, http:, data:, file:, etc.
+ * Known app navigation and metadata routes that must never be treated as
+ * attached document references.
+ */
+const APP_NAVIGATION_SEGMENTS = new Set([
+  "about",
+  "accessibility",
+  "changelog",
+  "contact",
+  "contribute",
+  "copyright",
+  "departments",
+  "favicon.ico",
+  "feedback",
+  "help",
+  "icon.svg",
+  "offline",
+  "opengraph-image",
+  "papers",
+  "privacy",
+  "report",
+  "request",
+  "robots.txt",
+  "saved",
+  "search",
+  "sitemap.xml",
+  "terms",
+  "_next",
+]);
+
+function isKnownAppNavigationPath(rawPath: string): boolean {
+  const withoutQueryOrHash = rawPath.split(/[?#]/)[0] ?? "";
+  const collapsed = withoutQueryOrHash.replace(/\/{2,}/g, "/");
+  const clean =
+    collapsed.length > 1 && collapsed.endsWith("/")
+      ? collapsed.slice(0, -1)
+      : collapsed;
+  if (!clean || clean === "/") return true;
+  const firstSegment = clean.slice(1).split("/")[0]?.toLowerCase() ?? "";
+  return APP_NAVIGATION_SEGMENTS.has(firstSegment);
+}
+
+/**
+ * Validates that a file reference is a safe non-navigation internal relative path
+ * (not "//", no traversal, no whitespace/control chars) or a strict https:// URL
+ * with a non-root path. Syntactic validity does NOT imply a verified or publicly
+ * accessible document.
  */
 export function isValidFileReference(reference: unknown): reference is string {
   if (typeof reference !== "string") return false;
@@ -161,12 +204,15 @@ export function isValidFileReference(reference: unknown): reference is string {
     if (trimmed.startsWith("//")) return false;
     if (trimmed.length < 2) return false;
     if (trimmed.includes("..")) return false;
+    if (isKnownAppNavigationPath(trimmed)) return false;
     return true;
   }
 
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === "https:" && Boolean(parsed.hostname);
+    if (parsed.protocol !== "https:" || !parsed.hostname) return false;
+    const cleanPath = parsed.pathname.replace(/\/+$/g, "");
+    return cleanPath.length > 0;
   } catch {
     return false;
   }
@@ -223,7 +269,7 @@ export function getPaperFileAvailabilityText(paper: SamplePaper): string {
   }
   const state = getAttachmentState(paper);
   if (state === "available") {
-    return "File attached";
+    return "File reference recorded";
   }
   if (state === "pending") {
     return "File pending review";
@@ -1146,6 +1192,47 @@ export function getPapersForDepartment(departmentSlug: string): SamplePaper[] {
 
 export function countPapersForDepartment(departmentSlug: string): number {
   return getPapersForDepartment(departmentSlug).length;
+}
+
+const VALID_YEAR_RE = /^\d{4}$/;
+const MIN_YEAR = 1900;
+const MAX_YEAR = 2100;
+
+/** Shared visible status validator: accepts only Real/Sample (case-insensitive). */
+export function validateVisibleStatus(
+  raw: string | null | undefined,
+): PaperStatus | null {
+  if (!raw || !raw.trim()) return null;
+  const lower = raw.trim().toLowerCase();
+  if (lower === "real") return "Real";
+  if (lower === "sample") return "Sample";
+  return null;
+}
+
+/** Shared department validator: slug, legacy slug, or unique exact alias. */
+export function validateDepartmentValue(
+  raw: string | null | undefined,
+): Department | undefined {
+  if (!raw || !raw.trim()) return undefined;
+  const direct = getDepartmentBySlug(raw);
+  if (direct) return direct;
+  const lower = raw.trim().toLowerCase();
+  const aliasMatches = DEPARTMENTS.filter((dept) =>
+    dept.aliases.some((alias) => alias.trim().toLowerCase() === lower),
+  );
+  return aliasMatches.length === 1 ? aliasMatches[0] : undefined;
+}
+
+/** Shared 4-digit academic year validator (1900-2100). */
+export function validateYearValue(
+  raw: string | null | undefined,
+): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!VALID_YEAR_RE.test(trimmed)) return null;
+  const num = Number(trimmed);
+  if (!Number.isInteger(num) || num < MIN_YEAR || num > MAX_YEAR) return null;
+  return num;
 }
 
 export function getDepartmentBySlug(slug: string): Department | undefined {

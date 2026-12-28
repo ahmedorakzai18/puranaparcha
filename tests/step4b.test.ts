@@ -416,7 +416,7 @@ describe("Phase 2 & 6: Titles, descriptions, and OG/Twitter metadata", () => {
     const sampleCopy = buildDetailMetadataCopy(sample, "Software Engineering");
     assert.equal(
       sampleCopy.title,
-      `Data Structures Midterm 2025 - Sample Listing | ${SITE_NAME}`,
+      `Data Structures Midterm 2025 - Software Engineering - Sample Listing | ${SITE_NAME}`,
     );
     assert.match(sampleCopy.description, /preview sample/i);
     assert.match(sampleCopy.description, /not published/i);
@@ -428,7 +428,7 @@ describe("Phase 2 & 6: Titles, descriptions, and OG/Twitter metadata", () => {
     });
     assert.equal(
       social.openGraph?.title,
-      "Data Structures Midterm 2025 - Sample Listing",
+      "Data Structures Midterm 2025 - Software Engineering - Sample Listing",
     );
     assert.equal(social.openGraph?.siteName, SITE_NAME);
     assert.equal(

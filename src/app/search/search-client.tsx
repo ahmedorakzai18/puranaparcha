@@ -30,8 +30,13 @@ import {
   hasActiveFilters,
   parseSearchFilters,
   runSearch,
+  setSearchInputDraft,
+  syncSearchInputWithUrl,
   type AutocompleteItem,
+  type InvalidSearchFilter,
+  type InvalidSearchFilterKey,
   type SearchFilters,
+  type SearchInputState,
   type SearchSort,
 } from "@/lib/search";
 
@@ -41,11 +46,64 @@ function toggleListValue<T extends string | number>(list: T[], value: T): T[] {
     : [...list, value];
 }
 
+function formatInvalidSearchFilter(item: InvalidSearchFilter): string {
+  const joined = item.values.map((v) => `"${v}"`).join(", ");
+  return `Invalid ${item.key}: ${joined}`;
+}
+
+function removeQueryKeyPreservingOthers(
+  searchParams: URLSearchParams,
+  targetKey: string,
+): string {
+  const lowerTarget = targetKey.toLowerCase();
+  const next = new URLSearchParams();
+  for (const [k, v] of searchParams.entries()) {
+    if (k.trim().toLowerCase() === lowerTarget) continue;
+    if (k.trim().toLowerCase() === "page") continue;
+    next.append(k, v);
+  }
+  const qs = next.toString();
+  return qs ? `/search?${qs}` : "/search";
+}
+
+function buildSearchHrefPreservingInvalid(
+  next: SearchFilters,
+  currentParams: URLSearchParams,
+  patchedKeys: Set<string>,
+): string {
+  const baseHref = buildSearchHref(next);
+  const invalidFilters = next.invalidFilters ?? [];
+  if (invalidFilters.length === 0) {
+    return baseHref;
+  }
+  const qIndex = baseHref.indexOf("?");
+  const params = new URLSearchParams(
+    qIndex === -1 ? "" : baseHref.slice(qIndex + 1),
+  );
+  for (const item of invalidFilters) {
+    if (patchedKeys.has(item.key)) continue;
+    params.delete(item.key);
+    for (const [k, v] of currentParams.entries()) {
+      if (k.trim().toLowerCase() === item.key && v.trim()) {
+        params.append(item.key, v);
+      }
+    }
+  }
+  const qs = params.toString();
+  return qs ? `/search?${qs}` : "/search";
+}
+
 export default function SearchClient() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const urlKey = searchParams.toString();
   const filters = parseSearchFilters(searchParams);
+  const invalidFilters = filters.invalidFilters ?? [];
+  const hasInvalidFilters = invalidFilters.length > 0;
+  const invalidKeySet = new Set<InvalidSearchFilterKey>(
+    invalidFilters.map((item) => item.key),
+  );
   const result = runSearch(filters);
   const archiveCounts = getPaperStatusCounts(SAMPLE_PAPERS);
   const resultCounts = getPaperStatusCounts(result.items);
@@ -68,14 +126,21 @@ export default function SearchClient() {
     }
   }, [normalizedPageUrl, router]);
 
-  const [draft, setDraft] = useState<{ baseQuery: string; value: string } | null>(
-    null,
-  );
-  const inputValue =
-    draft && draft.baseQuery === filters.q ? draft.value : filters.q;
+  const [inputState, setInputState] = useState<SearchInputState>(() => ({
+    urlKey,
+    value: filters.q,
+  }));
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const syncedInput = syncSearchInputWithUrl(inputState, urlKey, filters.q);
+  if (syncedInput !== inputState) {
+    setInputState(syncedInput);
+    setDropdownOpen(false);
+    setActiveIndex(-1);
+  }
+  const inputValue = syncedInput.value;
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -132,20 +197,39 @@ export default function SearchClient() {
     });
   }, [activeSuggestion]);
 
+  function resetLocalInput(nextValue: string) {
+    setInputState(setSearchInputDraft(urlKey, nextValue));
+    setDropdownOpen(false);
+    setActiveIndex(-1);
+  }
+
   function navigateWith(patch: Partial<SearchFilters>) {
     const next: SearchFilters = {
       ...filters,
       ...patch,
       page: patch.page ?? 1,
     };
-    router.push(buildSearchHref(next));
+    const patchedKeys = new Set<string>(Object.keys(patch));
+    router.push(
+      buildSearchHrefPreservingInvalid(next, searchParams, patchedKeys),
+    );
+  }
+
+  function handleRemoveInvalidFilter(key: InvalidSearchFilterKey) {
+    setDropdownOpen(false);
+    setActiveIndex(-1);
+    router.push(removeQueryKeyPreservingOthers(searchParams, key));
+  }
+
+  function handleClearAll() {
+    resetLocalInput("");
+    track("facet_change", { source: "search_page", action: "clear_all" });
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = inputValue.trim();
-    setDropdownOpen(false);
-    setActiveIndex(-1);
+    resetLocalInput(trimmed);
     track("search_submit", {
       source: "search_page",
       has_query: Boolean(trimmed),
@@ -155,8 +239,7 @@ export default function SearchClient() {
   }
 
   function handleSelectSuggestion(item: AutocompleteItem) {
-    setDropdownOpen(false);
-    setActiveIndex(-1);
+    resetLocalInput(item.searchQuery ?? "");
     router.push(item.href);
   }
 
@@ -203,10 +286,14 @@ export default function SearchClient() {
     activeChips.push({
       key: `q-${filters.q}`,
       label: `Query: "${filters.q}"`,
-      onRemove: () => navigateWith({ q: "", page: 1 }),
+      onRemove: () => {
+        resetLocalInput("");
+        navigateWith({ q: "", page: 1 });
+      },
     });
   }
   for (const slug of filters.dept) {
+    if (invalidKeySet.has("dept")) continue;
     const name = getDepartmentBySlug(slug)?.name ?? slug;
     activeChips.push({
       key: `dept-${slug}`,
@@ -216,6 +303,7 @@ export default function SearchClient() {
     });
   }
   for (const exam of filters.exam) {
+    if (invalidKeySet.has("exam")) continue;
     activeChips.push({
       key: `exam-${exam}`,
       label: `Exam: ${exam}`,
@@ -224,6 +312,7 @@ export default function SearchClient() {
     });
   }
   for (const year of filters.year) {
+    if (invalidKeySet.has("year")) continue;
     activeChips.push({
       key: `year-${year}`,
       label: `Year: ${year}`,
@@ -242,6 +331,7 @@ export default function SearchClient() {
     });
   }
   for (const semester of filters.semester) {
+    if (invalidKeySet.has("semester")) continue;
     activeChips.push({
       key: `semester-${semester}`,
       label: `Semester: ${semester}`,
@@ -272,6 +362,7 @@ export default function SearchClient() {
     });
   }
   for (const status of filters.status) {
+    if (invalidKeySet.has("status")) continue;
     activeChips.push({
       key: `status-${status}`,
       label: `Status: ${status}`,
@@ -329,7 +420,7 @@ export default function SearchClient() {
               value={inputValue}
               onFocus={() => setDropdownOpen(true)}
               onChange={(event) => {
-                setDraft({ baseQuery: filters.q, value: event.target.value });
+                setInputState(setSearchInputDraft(urlKey, event.target.value));
                 setDropdownOpen(true);
                 setActiveIndex(-1);
               }}
@@ -392,10 +483,7 @@ export default function SearchClient() {
                         role="option"
                         aria-selected={isActive}
                         tabIndex={-1}
-                        onClick={() => {
-                          setDropdownOpen(false);
-                          setActiveIndex(-1);
-                        }}
+                        onClick={() => resetLocalInput(item.searchQuery ?? "")}
                         className={
                           isActive
                             ? "flex min-h-11 items-center justify-between gap-3 bg-highlight-soft px-3 py-2 text-sm text-ink"
@@ -452,12 +540,62 @@ export default function SearchClient() {
         </div>
       )}
 
+      {/* Explicit invalid filter warning — never silently broaden results */}
+      {hasInvalidFilters && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 border border-rule-strong bg-highlight-soft px-4 py-3 text-xs leading-relaxed text-ink sm:text-sm"
+        >
+          <p>
+            <span className="font-semibold">Invalid filter:</span>{" "}
+            {invalidFilters.map(formatInvalidSearchFilter).join("; ")}. No
+            unrelated papers are shown.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {invalidFilters.map((item) => (
+              <button
+                key={`alert-${item.key}`}
+                type="button"
+                onClick={() => handleRemoveInvalidFilter(item.key)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
+              >
+                <span>Remove {item.key} filter</span>
+                <span aria-hidden="true" className="text-ink-muted">
+                  &times;
+                </span>
+              </button>
+            ))}
+            <Link
+              href="/search"
+              onClick={handleClearAll}
+              className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-ink underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
+            >
+              Clear all filters
+            </Link>
+          </div>
+        </div>
+      )}
+
       {/* Interpreted filter chips */}
-      {activeChips.length > 0 && (
+      {(activeChips.length > 0 || hasInvalidFilters) && (
         <div
           aria-label="Active search filters"
           className="flex flex-wrap items-center gap-2"
         >
+          {invalidFilters.map((item) => (
+            <button
+              key={`invalid-chip-${item.key}`}
+              type="button"
+              onClick={() => handleRemoveInvalidFilter(item.key)}
+              aria-label={`Remove invalid ${item.key} filter`}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-control border border-rule-strong bg-highlight-soft px-2.5 text-xs font-medium text-ink transition-colors hover:border-ink"
+            >
+              <span>{formatInvalidSearchFilter(item)}</span>
+              <span aria-hidden="true" className="text-ink-muted">
+                &times;
+              </span>
+            </button>
+          ))}
           {activeChips.map((chip) => (
             <button
               key={chip.key}
@@ -474,9 +612,7 @@ export default function SearchClient() {
           ))}
           <Link
             href="/search"
-            onClick={() =>
-              track("facet_change", { source: "search_page", action: "clear_all" })
-            }
+            onClick={handleClearAll}
             className="inline-flex min-h-9 items-center px-2 text-xs font-semibold text-highlight-text underline underline-offset-2"
           >
             Clear all
@@ -796,16 +932,29 @@ export default function SearchClient() {
             <div className="flex flex-col items-start gap-4 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5 sm:py-7">
               <div className="flex flex-col gap-1.5">
                 <h2 className="text-base font-semibold text-ink">
-                  No matching listings
+                  {hasInvalidFilters
+                    ? "Filter needs attention"
+                    : filters.status.length === 1 &&
+                        filters.status[0] === "Real" &&
+                        archiveCounts.real === 0
+                      ? "No real papers have been published yet"
+                      : "No listings match your selected filters"}
                 </h2>
                 <p className="max-w-xl text-sm text-ink-secondary">
-                  {archiveCounts.visible === 0
-                    ? "No papers are available yet."
-                    : `The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
-                        archiveCounts.real === 0
-                          ? " No real paper files are attached yet."
-                          : ""
-                      }`}
+                  {hasInvalidFilters
+                    ? "One or more filter values in the URL are unsupported. Remove the flagged filter or clear all filters to browse matching listings. We never substitute unrelated papers."
+                    : filters.status.length === 1 &&
+                        filters.status[0] === "Real" &&
+                        archiveCounts.real === 0 &&
+                        archiveCounts.sample > 0
+                      ? `Only ${formatAvailabilitySummary(archiveCounts)} ${archiveCounts.sample === 1 ? "is" : "are"} available.`
+                      : archiveCounts.visible === 0
+                        ? "No listings are available yet."
+                        : `The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
+                            archiveCounts.real === 0
+                              ? " No real paper files are attached yet."
+                              : ""
+                          }`}
                 </p>
               </div>
 
@@ -843,8 +992,10 @@ export default function SearchClient() {
                         key={blocking.facet}
                         type="button"
                         onClick={() => {
-                          if (blocking.facet === "q") navigateWith({ q: "" });
-                          else if (blocking.facet === "dept")
+                          if (blocking.facet === "q") {
+                            resetLocalInput("");
+                            navigateWith({ q: "" });
+                          } else if (blocking.facet === "dept")
                             navigateWith({ dept: [] });
                           else if (blocking.facet === "exam")
                             navigateWith({ exam: [] });
@@ -889,6 +1040,7 @@ export default function SearchClient() {
                 </Link>
                 <Link
                   href="/search"
+                  onClick={handleClearAll}
                   className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 text-sm font-medium text-ink hover:border-ink hover:bg-surface-subtle sm:min-h-10"
                 >
                   Clear all filters

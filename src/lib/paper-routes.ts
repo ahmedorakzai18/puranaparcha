@@ -1,5 +1,4 @@
 import {
-  DEPARTMENTS,
   SAMPLE_PAPERS,
   UNIDENTIFIED_TEACHER,
   deriveSubjects,
@@ -22,6 +21,9 @@ import {
   normalizeTeacherKey,
   parseExamSegment,
   resolveCanonicalTeacher,
+  validateDepartmentValue,
+  validateVisibleStatus,
+  validateYearValue,
   type Department,
   type ExamType,
   type PaperStatus,
@@ -135,7 +137,6 @@ export type ParsedResultsRoute = {
   hasPageConflict: boolean;
 };
 
-const VALID_YEAR_RE = /^\d{4}$/;
 const MIN_YEAR = 1900;
 const MAX_YEAR = 2100;
 
@@ -467,14 +468,7 @@ export function buildNormalizedPageUrl(
 export function validateDepartmentParam(
   raw: string | null | undefined,
 ): Department | undefined {
-  if (!raw || !raw.trim()) return undefined;
-  const direct = getDepartmentBySlug(raw);
-  if (direct) return direct;
-  const lower = raw.trim().toLowerCase();
-  const aliasMatches = DEPARTMENTS.filter((dept) =>
-    dept.aliases.some((alias) => alias.trim().toLowerCase() === lower),
-  );
-  return aliasMatches.length === 1 ? aliasMatches[0] : undefined;
+  return validateDepartmentValue(raw);
 }
 
 /** Validates a semester route segment slug (strict: e.g. "semester-3"). */
@@ -510,12 +504,7 @@ export function validateExamParam(
 export function validateYearParam(
   raw: string | null | undefined,
 ): number | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!VALID_YEAR_RE.test(trimmed)) return null;
-  const num = Number(trimmed);
-  if (!Number.isInteger(num) || num < MIN_YEAR || num > MAX_YEAR) return null;
-  return num;
+  return validateYearValue(raw);
 }
 
 /**
@@ -726,16 +715,19 @@ export function getCrossDepartmentSubjectUrl(
 export function validateStatusParam(
   raw: string | null | undefined,
 ): PaperStatus | null {
-  if (!raw || !raw.trim()) return null;
-  const lower = raw.trim().toLowerCase();
-  if (lower === "real") return "Real";
-  if (lower === "sample") return "Sample";
-  // "Withdrawn" is never a valid browsable filter value.
-  return null;
+  return validateVisibleStatus(raw);
 }
 
 export type YearAlternative = {
   year: number;
+  counts: PaperStatusCounts;
+  summary: string;
+};
+
+export type SemesterAlternative = {
+  semester: string;
+  semesterSlug: string | null;
+  href: string;
   counts: PaperStatusCounts;
   summary: string;
 };
@@ -761,10 +753,79 @@ export type ZeroResultsAnalysis = {
   message: string;
   baseCounts: PaperStatusCounts;
   baseYearRange: string | null;
+  semesterAlternatives: SemesterAlternative[];
   yearAlternatives: YearAlternative[];
   otherDepartmentOfferings: DepartmentAlternative[];
   isSampleOnlyAlternative: boolean;
 };
+
+function formatSemesterAlternativesSentence(
+  alternatives: readonly SemesterAlternative[],
+): string {
+  if (alternatives.length === 0) return "";
+  if (alternatives.length === 1) {
+    const alt = alternatives[0];
+    return `${alt.semester} has ${alt.summary}.`;
+  }
+  return alternatives
+    .map((alt) => `${alt.semester} has ${alt.summary}`)
+    .join("; ") + ".";
+}
+
+function buildSemesterAlternatives(
+  state: PaperRouteState,
+  visible: readonly SamplePaper[],
+  examWord: string,
+): SemesterAlternative[] {
+  if (!state.semester) return [];
+  const otherSemScope: FilterSelection = {
+    department: state.department,
+    subject: state.subject,
+    exam: state.exam,
+  };
+  const otherSemPapers = filterPapers(otherSemScope, visible).filter(
+    (p) => formatSemester(p.semester) !== state.semester,
+  );
+  if (otherSemPapers.length === 0) return [];
+
+  const bySemester = new Map<string, SamplePaper[]>();
+  for (const paper of otherSemPapers) {
+    const semLabel = formatSemester(paper.semester);
+    const bucket = bySemester.get(semLabel);
+    if (bucket) bucket.push(paper);
+    else bySemester.set(semLabel, [paper]);
+  }
+
+  return Array.from(bySemester.entries())
+    .sort(([a], [b]) => {
+      const semA = getSemesterByValue(a)?.number ?? 99;
+      const semB = getSemesterByValue(b)?.number ?? 99;
+      return semA !== semB ? semA - semB : a.localeCompare(b);
+    })
+    .map(([semLabel, items]) => {
+      const counts = getPaperStatusCounts(items);
+      const summary = formatAvailabilitySummary(counts, {
+        qualifier: examWord || undefined,
+      });
+      const href = buildResultsUrl(
+        {
+          department: state.department,
+          semester: semLabel,
+          subject: state.subject,
+          exam: state.exam,
+          page: 1,
+        },
+        visible,
+      );
+      return {
+        semester: semLabel,
+        semesterSlug: getSemesterSlug(semLabel),
+        href,
+        counts,
+        summary,
+      };
+    });
+}
 
 function formatYearAlternativesSentence(
   alternatives: readonly YearAlternative[],
@@ -815,6 +876,7 @@ export function analyzeZeroResults(
         "One or more filter values in the URL are invalid or contradictory. Remove the flagged filter or clear all filters to browse matching papers. We never substitute unrelated papers.",
       baseCounts: emptyCounts,
       baseYearRange: null,
+      semesterAlternatives: [],
       yearAlternatives: [],
       otherDepartmentOfferings: [],
       isSampleOnlyAlternative: false,
@@ -827,11 +889,15 @@ export function analyzeZeroResults(
   const activeSubject = state.subject
     ? validateSubjectParam(state.subject, visible)
     : undefined;
+  const activeSemester = state.semester
+    ? validateSemesterParam(state.semester)
+    : undefined;
   const departmentName = activeDepartment?.name ?? state.department ?? "";
   const subjectName = activeSubject?.name ?? state.subject ?? "";
+  const semesterLabel = activeSemester?.label ?? state.semester ?? "";
   const examWord = state.exam ? state.exam.toLowerCase() : "";
 
-  // Scenario D: valid department + valid subject, but NO offering in that department.
+  // Scenario G (4B.1 Scenario D): valid department + valid subject, but NO offering in that department.
   if (activeDepartment && activeSubject) {
     const relation = validateDeptCourseRelation(
       activeDepartment.slug,
@@ -882,6 +948,7 @@ export function analyzeZeroResults(
         message: `${departmentName} does not have any ${subjectName}${examWord ? ` ${examWord}` : ""} listings recorded in the archive.${altText} We never substitute another department's papers automatically.`,
         baseCounts: emptyCounts,
         baseYearRange: null,
+        semesterAlternatives: [],
         yearAlternatives: [],
         otherDepartmentOfferings,
         isSampleOnlyAlternative:
@@ -902,42 +969,83 @@ export function analyzeZeroResults(
   const baseCounts = getPaperStatusCounts(basePapers);
   const baseYearRange = basePapers.length > 0 ? getYearRangeLabel(basePapers) : null;
 
-  const scopeLabelParts: string[] = [];
-  if (subjectName) scopeLabelParts.push(subjectName);
-  if (examWord) scopeLabelParts.push(examWord);
-  const scopeLabel =
-    scopeLabelParts.length > 0
-      ? scopeLabelParts.join(" ")
-      : departmentName || "this selection";
+  const subjectExamParts: string[] = [];
+  if (subjectName) subjectExamParts.push(subjectName);
+  if (examWord) subjectExamParts.push(examWord);
+  const subjectExamLabel = subjectExamParts.join(" ");
 
-  // Scenario A: base collection itself is empty.
+  // Scenario A-E: base collection itself is empty.
   if (baseCounts.visible === 0) {
-    const emptyHeading =
-      subjectName || examWord
-        ? `No ${scopeLabel} listings yet`
-        : activeDepartment
-          ? `No listings in ${departmentName} yet`
-          : "No listings available yet";
-    const emptyContext =
-      activeDepartment && subjectName
-        ? `No${examWord ? ` ${examWord}` : ""} listings have been added for ${subjectName} in ${departmentName} yet.`
-        : activeDepartment
-          ? `No${examWord ? ` ${examWord}` : ""} listings have been added for ${departmentName} yet.`
-          : "No listings have been added for this selection yet.";
+    const semesterAlternatives = buildSemesterAlternatives(
+      state,
+      visible,
+      examWord,
+    );
+    const semAltSentence = formatSemesterAlternativesSentence(semesterAlternatives);
+    const isSampleOnlyAlt =
+      semesterAlternatives.length > 0 &&
+      semesterAlternatives.every((alt) => alt.counts.real === 0);
+
+    let emptyHeading: string;
+    let emptyContext: string;
+
+    if (semesterLabel) {
+      if (subjectName && activeDepartment) {
+        emptyHeading = `No ${subjectExamLabel} listings for ${semesterLabel} in ${departmentName} yet`;
+        emptyContext = `No${examWord ? ` ${examWord}` : ""} listings have been added for ${subjectName} in ${semesterLabel}, ${departmentName} yet.`;
+      } else if (subjectName) {
+        emptyHeading = `No ${subjectExamLabel} listings for ${semesterLabel} yet`;
+        emptyContext = `No${examWord ? ` ${examWord}` : ""} listings have been added for ${subjectName} in ${semesterLabel} yet.`;
+      } else if (activeDepartment) {
+        emptyHeading = examWord
+          ? `No ${examWord} listings for ${semesterLabel} in ${departmentName} yet`
+          : `No listings for ${semesterLabel} in ${departmentName} yet`;
+        emptyContext = `No${examWord ? ` ${examWord}` : ""} listings have been added for ${semesterLabel} in ${departmentName} yet.`;
+      } else {
+        emptyHeading = examWord
+          ? `No ${examWord} listings for ${semesterLabel} yet`
+          : "No listings are available for this semester yet";
+        emptyContext = examWord
+          ? `No ${examWord} listings have been added for ${semesterLabel} yet.`
+          : `No listings have been added for ${semesterLabel} yet.`;
+      }
+    } else if (subjectExamLabel) {
+      emptyHeading = activeDepartment
+        ? `No ${subjectExamLabel} listings in ${departmentName} yet`
+        : `No ${subjectExamLabel} listings yet`;
+      emptyContext =
+        activeDepartment && subjectName
+          ? `No${examWord ? ` ${examWord}` : ""} listings have been added for ${subjectName} in ${departmentName} yet.`
+          : activeDepartment
+            ? `No${examWord ? ` ${examWord}` : ""} listings have been added for ${departmentName} yet.`
+            : `No ${subjectExamLabel} listings have been added yet.`;
+    } else if (activeDepartment) {
+      emptyHeading = `No listings in ${departmentName} yet`;
+      emptyContext = `No listings have been added for ${departmentName} yet.`;
+    } else {
+      emptyHeading = "No listings available yet";
+      emptyContext = "No listings have been added yet.";
+    }
+
+    const message = semAltSentence
+      ? `${emptyContext} ${semAltSentence}`
+      : `${emptyContext} You can request a paper or contribute one.`;
+
     return {
       scenario: "empty-collection",
       heading: emptyHeading,
       contextLine: emptyContext,
-      message: `${emptyContext} You can request a paper or contribute one.`,
+      message,
       baseCounts,
       baseYearRange: null,
+      semesterAlternatives,
       yearAlternatives: [],
       otherDepartmentOfferings: [],
-      isSampleOnlyAlternative: false,
+      isSampleOnlyAlternative: isSampleOnlyAlt,
     };
   }
 
-  // Scenario B: base collection HAS records, but extra filters narrowed matches to 0.
+  // Scenario F: base collection HAS records, but extra filters narrowed matches to 0.
   const yearAlternatives: YearAlternative[] = [];
   if (state.year !== null) {
     const withoutYear = applyResultsFilterAndSort(
@@ -963,27 +1071,70 @@ export function analyzeZeroResults(
   }
 
   const yearSentence = formatYearAlternativesSentence(yearAlternatives);
-  const statusNote =
-    state.status === "Real" && baseCounts.real === 0 && baseCounts.sample > 0
-      ? ` Only ${formatAvailabilitySummary(baseCounts)} exist in this scope so far.`
-      : "";
-  const contextLine = `${departmentName ? `${departmentName} · ` : ""}${formatAvailabilitySummary(baseCounts)}${
-    baseYearRange ? ` (${baseYearRange})` : ""
-  } — 0 match your selected filters.`;
+  const isRealUnavailable =
+    state.status === "Real" && baseCounts.real === 0 && baseCounts.sample > 0;
+  const isSampleFiltered = state.status === "Sample" && !subjectExamLabel;
+  const onlyYearNarrowed =
+    state.year !== null &&
+    !state.q &&
+    !state.teacher &&
+    !state.section &&
+    !state.status;
 
   const isSampleOnlyAlt =
     yearAlternatives.length > 0 &&
     yearAlternatives.every((alt) => alt.counts.real === 0);
 
+  if (isRealUnavailable) {
+    const sampleOnlySentence = `Only ${formatAvailabilitySummary(baseCounts)} ${baseCounts.sample === 1 ? "is" : "are"} available.`;
+    const scopeText =
+      departmentName && subjectExamLabel
+        ? `${subjectExamLabel} in ${departmentName}`
+        : departmentName || subjectExamLabel || "the archive";
+    return {
+      scenario: "filtered-empty",
+      heading: "No real papers have been published yet",
+      contextLine: `${scopeText === "the archive" ? "Archive status" : scopeText} — ${sampleOnlySentence}`,
+      message: `No real papers have been published yet. ${sampleOnlySentence} We never substitute sample listings for real papers.`,
+      baseCounts,
+      baseYearRange,
+      semesterAlternatives: [],
+      yearAlternatives,
+      otherDepartmentOfferings: [],
+      isSampleOnlyAlternative: isSampleOnlyAlt,
+    };
+  }
+
+  let heading: string;
+  if (subjectExamLabel) {
+    heading = `No ${subjectExamLabel} listings match your selected filters`;
+  } else if (isSampleFiltered) {
+    heading = "No sample listings match your selected filters";
+  } else {
+    heading = "No listings match your selected filters";
+  }
+
+  const matchPhrase = subjectExamLabel
+    ? `No ${subjectExamLabel} listings`
+    : isSampleFiltered
+      ? "No sample listings"
+      : "No listings";
+  const reasonPhrase = onlyYearNarrowed
+    ? `${matchPhrase} match your selected year.`
+    : `${matchPhrase} match your selected filters.`;
+
+  const contextLine = `${departmentName ? `${departmentName} · ` : ""}${formatAvailabilitySummary(baseCounts)}${
+    baseYearRange ? ` (${baseYearRange})` : ""
+  } — 0 match your selected filters.`;
+
   return {
     scenario: "filtered-empty",
-    heading: `No ${scopeLabel} listings match your selected filters`,
+    heading,
     contextLine,
-    message: `No ${scopeLabel} listings match your selected filters.${
-      yearSentence ? ` ${yearSentence}` : ""
-    }${statusNote} We never substitute unrelated papers.`,
+    message: `${reasonPhrase}${yearSentence ? ` ${yearSentence}` : ""} We never substitute unrelated papers.`,
     baseCounts,
     baseYearRange,
+    semesterAlternatives: [],
     yearAlternatives,
     otherDepartmentOfferings: [],
     isSampleOnlyAlternative: isSampleOnlyAlt,
