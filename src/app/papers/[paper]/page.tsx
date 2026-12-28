@@ -18,7 +18,6 @@ import {
   getDepartmentExamYearPath,
   getDepartmentPath,
   getPaperByRouteParam,
-  getPaperPath,
   getPaperRouteSegment,
   getSemesterPath,
   getSemesterSlug,
@@ -27,6 +26,11 @@ import {
   resolvePaperDetail,
 } from "@/lib/catalog";
 import { getCrossDepartmentSubjectUrl } from "@/lib/paper-routes";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
 import PaperActions from "./paper-actions";
 
 export function generateStaticParams() {
@@ -38,29 +42,40 @@ export function generateStaticParams() {
 export async function generateMetadata({
   params,
 }: PageProps<"/papers/[paper]">): Promise<Metadata> {
+  const config = getServerSeoConfig();
   const { paper: rawParam } = await params;
   const paper = getPaperByRouteParam(rawParam);
   if (!paper) {
-    return { title: `Paper not found | ${SITE_NAME}` };
+    const decision = getIndexingDecision({ routeType: "not-found" }, config);
+    return {
+      title: `Paper not found | ${SITE_NAME}`,
+      robots: getRobotsMetadata(decision),
+    };
   }
+
+  const decision = getIndexingDecision(
+    { routeType: "detail", rawPaperParam: rawParam },
+    config,
+  );
 
   if (isWithdrawnPaper(paper)) {
     return {
       title: `Listing withdrawn | ${SITE_NAME}`,
       description: `This listing (#${paper.id}) has been withdrawn from the archive.`,
-      robots: { index: false, follow: false },
+      robots: getRobotsMetadata(decision),
     };
   }
 
   const department = getDepartmentBySlug(paper.department);
-  const canonicalPath = getPaperPath(paper);
 
   return {
     title: `${paper.title} (Sample #${paper.id}) | ${SITE_NAME}`,
     description: `Sample placeholder listing #${paper.id} for ${paper.course} ${paper.examType} ${paper.year}${department ? ` (${department.name})` : ""}. No PDF file attached yet.`,
-    alternates: { canonical: canonicalPath },
-    // Sample listings must be noindex per approved SEO decision.
-    robots: { index: false, follow: true },
+    alternates: decision.canonicalPath
+      ? { canonical: decision.canonicalPath }
+      : undefined,
+    // Detail listings (sample and Real) remain noindex under Step 4A.
+    robots: getRobotsMetadata(decision),
   };
 }
 

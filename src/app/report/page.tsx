@@ -3,11 +3,25 @@ import { Suspense } from "react";
 import InfoPageHeader from "@/components/info-page-header";
 import { MonitoredEmailBox } from "@/components/message-actions";
 import { SITE_NAME } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
 import ReportForm from "./report-form";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/report" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `Report a problem | ${SITE_NAME}`,
   description: `Report a wrong detail, broken link, duplicate, copyright concern, or accessibility issue on ${SITE_NAME}.`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 export default function ReportPage() {

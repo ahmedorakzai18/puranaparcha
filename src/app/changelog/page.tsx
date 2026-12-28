@@ -1,10 +1,24 @@
 import type { Metadata } from "next";
 import InfoPageHeader from "@/components/info-page-header";
 import { LAST_UPDATED_DATE, SITE_NAME } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/changelog" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `Changelog | ${SITE_NAME}`,
   description: `Recent updates and changes to ${SITE_NAME}.`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 const CHANGELOG_ENTRIES = [

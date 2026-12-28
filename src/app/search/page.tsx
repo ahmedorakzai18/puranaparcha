@@ -1,14 +1,26 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SITE_NAME } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
 import SearchClient from "./search-client";
+
+const searchDecision = getIndexingDecision(
+  { routeType: "search" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `Search Archive | ${SITE_NAME}`,
   description: `Search ${SITE_NAME} departments, courses, and sample past paper listings with filters and sorting.`,
-  alternates: { canonical: "/search" },
+  alternates: searchDecision.canonicalPath
+    ? { canonical: searchDecision.canonicalPath }
+    : undefined,
   // /search must be noindex, follow per approved SEO decision.
-  robots: { index: false, follow: true },
+  robots: getRobotsMetadata(searchDecision),
 };
 
 function SearchFallback() {

@@ -7,10 +7,24 @@ import {
   LAST_UPDATED_DATE,
   SITE_NAME,
 } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/terms" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `Terms | ${SITE_NAME}`,
   description: `Basic terms of use for the ${SITE_NAME} student-built past paper archive preview.`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 export default function TermsPage() {

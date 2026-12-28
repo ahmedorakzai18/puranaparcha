@@ -6,6 +6,16 @@ import {
   MonitoredEmailBox,
 } from "@/components/message-actions";
 import { CONTACT_EMAIL, SITE_NAME } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/contribute" },
+  getServerSeoConfig(),
+);
 
 const CONTRIBUTE_TEMPLATE_BODY = [
   "Contribution inquiry for Purana Parcha",
@@ -23,6 +33,10 @@ const CONTRIBUTE_TEMPLATE_BODY = [
 export const metadata: Metadata = {
   title: `Contribute | ${SITE_NAME}`,
   description: `How past paper contributions will work on ${SITE_NAME}, plus guidelines and contributor declaration summary.`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 export default function ContributePage() {

@@ -3,11 +3,25 @@ import { Suspense } from "react";
 import InfoPageHeader from "@/components/info-page-header";
 import { MonitoredEmailBox } from "@/components/message-actions";
 import { SITE_NAME } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
 import RequestForm from "./request-form";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/request" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `Request a paper | ${SITE_NAME}`,
   description: `Request a past paper or department to be considered for ${SITE_NAME}.`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 export default function RequestPage() {

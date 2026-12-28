@@ -6,10 +6,24 @@ import {
   LAST_UPDATED_DATE,
   SITE_NAME,
 } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/privacy" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `Privacy | ${SITE_NAME}`,
   description: `Plain summary of what ${SITE_NAME} stores on your device and how contact emails are handled.`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 export default function PrivacyPage() {

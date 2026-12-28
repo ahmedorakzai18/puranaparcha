@@ -29,6 +29,7 @@ try {
       "--rootDir",
       repoRoot,
       path.join(repoRoot, "tests", "regression.test.ts"),
+      path.join(repoRoot, "tests", "seo-policy.test.ts"),
     ],
     { cwd: repoRoot, stdio: "inherit" },
   );
@@ -36,8 +37,11 @@ try {
   if (compile.status !== 0) {
     exitCode = compile.status ?? 1;
   } else {
-    const testFile = path.join(outDir, "tests", "regression.test.js");
-    const run = spawnSync(process.execPath, ["--test", testFile], {
+    const testFiles = [
+      path.join(outDir, "tests", "regression.test.js"),
+      path.join(outDir, "tests", "seo-policy.test.js"),
+    ];
+    const run = spawnSync(process.execPath, ["--test", ...testFiles], {
       cwd: repoRoot,
       stdio: "inherit",
     });

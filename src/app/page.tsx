@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
 import HomeFilterCard from "@/components/home-filter-card";
 import {
   DEPARTMENTS,
@@ -14,8 +17,40 @@ import {
   getDepartmentPath,
   getVisiblePapers,
 } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+  isPublicationEnabled,
+} from "@/lib/seo-policy";
+
+export async function generateMetadata({
+  searchParams,
+}: PageProps<"/">): Promise<Metadata> {
+  const config = getServerSeoConfig();
+  const queryParams = isPublicationEnabled(config) ? await searchParams : null;
+  const decision = getIndexingDecision(
+    { routeType: "home", queryParams },
+    config,
+  );
+
+  return {
+    title: SITE_NAME,
+    description: `${SITE_TAGLINE} Currently previewing IMSciences Peshawar Software Engineering Semester III sample listings.`,
+    alternates: decision.canonicalPath
+      ? { canonical: decision.canonicalPath }
+      : undefined,
+    robots: getRobotsMetadata(decision),
+  };
+}
+
+async function DynamicMetadataMarker() {
+  await connection();
+  return null;
+}
 
 export default function Home() {
+  const publicationEnabled = isPublicationEnabled(getServerSeoConfig());
   const visiblePaperCount = getVisiblePapers(SAMPLE_PAPERS).length;
   const previewDepartmentName =
     getDepartmentBySlug(PREVIEW_DEPARTMENT_SLUG)?.name ??
@@ -168,6 +203,11 @@ export default function Home() {
           </ul>
         </section>
       </section>
+      {publicationEnabled ? (
+        <Suspense fallback={null}>
+          <DynamicMetadataMarker />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

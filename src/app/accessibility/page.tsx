@@ -2,10 +2,24 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import InfoPageHeader from "@/components/info-page-header";
 import { LAST_UPDATED_DATE, SITE_NAME } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/accessibility" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `Accessibility | ${SITE_NAME}`,
   description: `Accessibility commitment and features currently implemented in ${SITE_NAME}.`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 export default function AccessibilityPage() {

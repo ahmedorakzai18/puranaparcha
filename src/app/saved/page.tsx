@@ -1,11 +1,25 @@
 import type { Metadata } from "next";
 import InfoPageHeader from "@/components/info-page-header";
 import { SITE_NAME } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
 import SavedList from "./saved-list";
+
+const savedDecision = getIndexingDecision(
+  { routeType: "saved" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `Saved on this device | ${SITE_NAME}`,
   description: `Sample listings saved locally in this browser on ${SITE_NAME}.`,
+  alternates: savedDecision.canonicalPath
+    ? { canonical: savedDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(savedDecision),
 };
 
 export default function SavedPage() {

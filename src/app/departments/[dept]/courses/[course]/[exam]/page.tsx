@@ -18,6 +18,12 @@ import {
   validateDeptCourseRelation,
   validateExamParam,
 } from "@/lib/paper-routes";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+  isPublicationEnabled,
+} from "@/lib/seo-policy";
 
 export function generateStaticParams() {
   return getCourseExamStaticParams();
@@ -25,26 +31,42 @@ export function generateStaticParams() {
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: PageProps<"/departments/[dept]/courses/[course]/[exam]">): Promise<Metadata> {
+  const config = getServerSeoConfig();
   const { dept, course, exam } = await params;
   const relation = validateDeptCourseRelation(dept, course);
   const examType = validateExamParam(exam);
   if (!relation || !examType) {
-    return { title: `Not found | ${SITE_NAME}` };
+    const decision = getIndexingDecision({ routeType: "not-found" }, config);
+    return {
+      title: `Not found | ${SITE_NAME}`,
+      robots: getRobotsMetadata(decision),
+    };
   }
   const found = getCourseBySlug(relation.department.slug, relation.subject.slug);
   if (!found) {
-    return { title: `Not found | ${SITE_NAME}` };
+    const decision = getIndexingDecision({ routeType: "not-found" }, config);
+    return {
+      title: `Not found | ${SITE_NAME}`,
+      robots: getRobotsMetadata(decision),
+    };
   }
 
+  const queryParams = isPublicationEnabled(config) ? await searchParams : null;
   const heading = formatCourseHeading(found.summary);
   const matchingCount = found.papers.filter(
     (paper) => paper.examType === examType,
   ).length;
-  const canonicalPath = getDepartmentCourseExamUrl(
-    relation.department.slug,
-    found.summary.courseSlug,
-    examType,
+  const decision = getIndexingDecision(
+    {
+      routeType: "course-exam",
+      department: relation.department.slug,
+      course: found.summary.courseSlug,
+      exam: examType,
+      queryParams,
+    },
+    config,
   );
 
   return {
@@ -53,8 +75,10 @@ export async function generateMetadata({
       matchingCount > 0
         ? `Browse ${matchingCount} ${examType.toLowerCase()} sample listings for ${heading} (${relation.department.name}).`
         : `No ${examType.toLowerCase()} listings recorded yet for ${heading} (${relation.department.name}).`,
-    alternates: { canonical: canonicalPath },
-    robots: { index: matchingCount > 0, follow: true },
+    alternates: decision.canonicalPath
+      ? { canonical: decision.canonicalPath }
+      : undefined,
+    robots: getRobotsMetadata(decision),
   };
 }
 

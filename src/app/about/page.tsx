@@ -16,10 +16,24 @@ import {
   SITE_TAGLINE,
   getVisiblePapers,
 } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/about" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `About | ${SITE_NAME}`,
   description: `About ${SITE_NAME}: ${SITE_TAGLINE}`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 export default function AboutPage() {

@@ -4,6 +4,12 @@ import SiteHeader from "@/components/site-header";
 import SiteFooter from "@/components/site-footer";
 import ServiceWorkerRegister from "@/components/service-worker-register";
 import { LIVE_URL, SITE_NAME, SITE_TAGLINE } from "@/lib/catalog";
+import {
+  SITE_ORIGIN,
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -23,12 +29,14 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL(LIVE_URL),
+  metadataBase: new URL(SITE_ORIGIN || LIVE_URL),
   title: SITE_NAME,
   description: `${SITE_TAGLINE} Currently previewing IMSciences Peshawar Software Engineering Semester III sample listings.`,
-  alternates: {
-    canonical: "/",
-  },
+  // Fail-closed safe default for any child route without explicit metadata.
+  // Child pages set their own self-canonical URLs so none inherit "/".
+  robots: getRobotsMetadata(
+    getIndexingDecision({ routeType: "info" }, getServerSeoConfig()),
+  ),
 };
 
 const themeInitScript = `

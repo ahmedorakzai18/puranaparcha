@@ -17,6 +17,11 @@ import {
   validateDepartmentParam,
   validateExamParam,
 } from "@/lib/paper-routes";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
 
 export function generateStaticParams() {
   const params: Array<{ dept: string; exam: string }> = [];
@@ -31,17 +36,26 @@ export function generateStaticParams() {
 export async function generateMetadata({
   params,
 }: PageProps<"/departments/[dept]/[exam]">): Promise<Metadata> {
+  const config = getServerSeoConfig();
   const { dept, exam } = await params;
   const department = validateDepartmentParam(dept);
   const examType = validateExamParam(exam);
   if (!department || !examType) {
-    return { title: `Not found | ${SITE_NAME}` };
+    const decision = getIndexingDecision({ routeType: "not-found" }, config);
+    return {
+      title: `Not found | ${SITE_NAME}`,
+      robots: getRobotsMetadata(decision),
+    };
   }
 
   const path = getDepartmentExamPath(department.slug, examType);
   const count = getPapersForDepartment(department.slug).filter(
     (p) => p.examType === examType,
   ).length;
+  const decision = getIndexingDecision(
+    { routeType: "dept-exam", path },
+    config,
+  );
 
   return {
     title: `${department.name} ${examType} Papers | ${SITE_NAME}`,
@@ -49,8 +63,10 @@ export async function generateMetadata({
       count > 0
         ? `Browse ${count} ${examType.toLowerCase()} sample listings in ${department.name}.`
         : `No ${examType.toLowerCase()} papers listed yet for ${department.name}.`,
-    alternates: { canonical: path },
-    robots: { index: true, follow: true },
+    alternates: decision.canonicalPath
+      ? { canonical: decision.canonicalPath }
+      : undefined,
+    robots: getRobotsMetadata(decision),
   };
 }
 

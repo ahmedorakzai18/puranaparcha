@@ -9,6 +9,16 @@ import {
   LAST_UPDATED_DATE,
   SITE_NAME,
 } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/copyright" },
+  getServerSeoConfig(),
+);
 
 const TAKEDOWN_TEMPLATE_BODY = [
   "Copyright / Takedown notice for Purana Parcha",
@@ -25,6 +35,10 @@ const TAKEDOWN_TEMPLATE_BODY = [
 export const metadata: Metadata = {
   title: `Copyright & Takedown | ${SITE_NAME}`,
   description: `Ownership, contributor declaration, and takedown notice process for ${SITE_NAME}.`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 export default function CopyrightPage() {

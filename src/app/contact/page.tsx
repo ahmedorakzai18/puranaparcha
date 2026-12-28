@@ -6,10 +6,24 @@ import {
   MonitoredEmailBox,
 } from "@/components/message-actions";
 import { CONTACT_EMAIL, SITE_NAME } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/contact" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `Contact | ${SITE_NAME}`,
   description: `Choose the right contact category for ${SITE_NAME}: feedback, problem reports, paper requests, contributions, copyright takedowns, accessibility help, or security reports.`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 const CONTACT_DOORS = [

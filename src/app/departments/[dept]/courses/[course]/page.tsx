@@ -14,6 +14,12 @@ import {
   getDepartmentPath,
 } from "@/lib/catalog";
 import { validateDeptCourseRelation } from "@/lib/paper-routes";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+  isPublicationEnabled,
+} from "@/lib/seo-policy";
 
 export function generateStaticParams() {
   return getAllCourses().map((course) => ({
@@ -24,25 +30,46 @@ export function generateStaticParams() {
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: PageProps<"/departments/[dept]/courses/[course]">): Promise<Metadata> {
+  const config = getServerSeoConfig();
   const { dept, course } = await params;
   const relation = validateDeptCourseRelation(dept, course);
   if (!relation) {
-    return { title: `Not found | ${SITE_NAME}` };
+    const decision = getIndexingDecision({ routeType: "not-found" }, config);
+    return {
+      title: `Not found | ${SITE_NAME}`,
+      robots: getRobotsMetadata(decision),
+    };
   }
   const found = getCourseBySlug(relation.department.slug, relation.subject.slug);
   if (!found) {
-    return { title: `Not found | ${SITE_NAME}` };
+    const decision = getIndexingDecision({ routeType: "not-found" }, config);
+    return {
+      title: `Not found | ${SITE_NAME}`,
+      robots: getRobotsMetadata(decision),
+    };
   }
 
+  const queryParams = isPublicationEnabled(config) ? await searchParams : null;
   const heading = formatCourseHeading(found.summary);
-  const path = getCoursePath(relation.department.slug, found.summary.courseSlug);
+  const decision = getIndexingDecision(
+    {
+      routeType: "course",
+      department: relation.department.slug,
+      course: found.summary.courseSlug,
+      queryParams,
+    },
+    config,
+  );
 
   return {
     title: `${heading} — ${relation.department.name} | ${SITE_NAME}`,
     description: `${found.summary.count} sample past paper listings for ${heading} (${relation.department.name}): ${found.summary.midtermCount} Midterm, ${found.summary.finalCount} Final.`,
-    alternates: { canonical: path },
-    robots: { index: true, follow: true },
+    alternates: decision.canonicalPath
+      ? { canonical: decision.canonicalPath }
+      : undefined,
+    robots: getRobotsMetadata(decision),
   };
 }
 

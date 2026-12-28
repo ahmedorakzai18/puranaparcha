@@ -17,6 +17,11 @@ import {
   validateDepartmentParam,
   validateSemesterSlugParam,
 } from "@/lib/paper-routes";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
 
 export function generateStaticParams() {
   const params: Array<{ dept: string; sem: string }> = [];
@@ -31,11 +36,16 @@ export function generateStaticParams() {
 export async function generateMetadata({
   params,
 }: PageProps<"/departments/[dept]/semesters/[sem]">): Promise<Metadata> {
+  const config = getServerSeoConfig();
   const { dept, sem } = await params;
   const department = validateDepartmentParam(dept);
   const semester = validateSemesterSlugParam(sem);
   if (!department || !semester) {
-    return { title: `Semester not found | ${SITE_NAME}` };
+    const decision = getIndexingDecision({ routeType: "not-found" }, config);
+    return {
+      title: `Semester not found | ${SITE_NAME}`,
+      robots: getRobotsMetadata(decision),
+    };
   }
 
   const papers = getPapersForDepartmentAndSemester(
@@ -43,6 +53,7 @@ export async function generateMetadata({
     semester.label,
   );
   const path = getSemesterPath(department.slug, semester.slug);
+  const decision = getIndexingDecision({ routeType: "semester", path }, config);
 
   return {
     title: `${department.name} — ${semester.label} | ${SITE_NAME}`,
@@ -50,8 +61,10 @@ export async function generateMetadata({
       papers.length > 0
         ? `Browse ${papers.length} sample listings for ${department.name}, ${semester.label}.`
         : `No past papers listed yet for ${department.name}, ${semester.label}. Request a paper on ${SITE_NAME}.`,
-    alternates: { canonical: path },
-    robots: { index: papers.length > 0, follow: true },
+    alternates: decision.canonicalPath
+      ? { canonical: decision.canonicalPath }
+      : undefined,
+    robots: getRobotsMetadata(decision),
   };
 }
 

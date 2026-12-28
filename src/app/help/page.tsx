@@ -2,10 +2,24 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import InfoPageHeader from "@/components/info-page-header";
 import { SITE_NAME } from "@/lib/catalog";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
+
+const pageDecision = getIndexingDecision(
+  { routeType: "info", path: "/help" },
+  getServerSeoConfig(),
+);
 
 export const metadata: Metadata = {
   title: `Help & FAQ | ${SITE_NAME}`,
   description: `Frequently asked questions about finding papers, sample listings, saved items, requests, reports, and contributions on ${SITE_NAME}.`,
+  alternates: pageDecision.canonicalPath
+    ? { canonical: pageDecision.canonicalPath }
+    : undefined,
+  robots: getRobotsMetadata(pageDecision),
 };
 
 export default function HelpPage() {

@@ -17,6 +17,11 @@ import {
   validateExamParam,
   validateYearParam,
 } from "@/lib/paper-routes";
+import {
+  getIndexingDecision,
+  getRobotsMetadata,
+  getServerSeoConfig,
+} from "@/lib/seo-policy";
 
 export function generateStaticParams() {
   return getDepartmentExamYearStaticParams();
@@ -25,21 +30,32 @@ export function generateStaticParams() {
 export async function generateMetadata({
   params,
 }: PageProps<"/departments/[dept]/[exam]/[year]">): Promise<Metadata> {
+  const config = getServerSeoConfig();
   const { dept, exam, year } = await params;
   const department = validateDepartmentParam(dept);
   const examType = validateExamParam(exam);
   const numericYear = validateYearParam(year);
   if (!department || !examType || numericYear === null) {
-    return { title: `Not found | ${SITE_NAME}` };
+    const decision = getIndexingDecision({ routeType: "not-found" }, config);
+    return {
+      title: `Not found | ${SITE_NAME}`,
+      robots: getRobotsMetadata(decision),
+    };
   }
 
   const path = getDepartmentExamYearPath(department.slug, examType, numericYear);
+  const decision = getIndexingDecision(
+    { routeType: "dept-exam-year", path },
+    config,
+  );
 
   return {
     title: `${department.name} ${examType} ${numericYear} | ${SITE_NAME}`,
     description: `${examType} ${numericYear} sample listings for ${department.name} on ${SITE_NAME}.`,
-    alternates: { canonical: path },
-    robots: { index: true, follow: true },
+    alternates: decision.canonicalPath
+      ? { canonical: decision.canonicalPath }
+      : undefined,
+    robots: getRobotsMetadata(decision),
   };
 }
 
