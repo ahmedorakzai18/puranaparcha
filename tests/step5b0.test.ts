@@ -10,6 +10,8 @@ import {
   computeArchiveCoverage,
   describeArchiveCoverage,
   findClosestMatches,
+  getCoursesForDepartmentAndSemester,
+  getRelatedCoursesInDepartment,
   normalizeCourseCode,
   slugify,
   toPublicPaper,
@@ -610,6 +612,7 @@ describe("Step 5B.0: Import boundary, selector wiring, .gitignore, and .env.exam
     for (const entry of [
       ".env.r2-upload.local",
       "*.r2-upload*",
+      "*.r2-verify*",
       "raw-papers/",
       "/*.pdf",
     ]) {
@@ -622,5 +625,60 @@ describe("Step 5B.0: Import boundary, selector wiring, .gitignore, and .env.exam
     );
     assert.equal(envExample.includes(".env.r2-upload.local"), true);
     assert.equal(envExample.includes("write"), true);
+  });
+
+  it("forwards active papers in getCoursesForDepartmentAndSemester and getRelatedCoursesInDepartment", () => {
+    const realA = toPublicPaper(
+      makeRealFixture({
+        id: "10001",
+        department: "software-engineering",
+        course: "Software Quality Assurance",
+        courseCode: "CSC-406",
+        semester: "Semester III",
+      }),
+      { fileDeliveryEnabled: true },
+    );
+    const realB = toPublicPaper(
+      makeRealFixture({
+        id: "10002",
+        slug: "formal-methods-midterm-2025",
+        department: "software-engineering",
+        course: "Formal Methods",
+        courseCode: "CSC-407",
+        semester: "Semester III",
+      }),
+      { fileDeliveryEnabled: true },
+    );
+
+    const semCourses = getCoursesForDepartmentAndSemester(
+      "software-engineering",
+      "Semester III",
+      [realA, realB],
+    );
+    assert.deepEqual(
+      semCourses.map((c) => c.courseSlug).sort(),
+      ["csc-406-software-quality-assurance", "csc-407-formal-methods"],
+    );
+
+    const relatedCourses = getRelatedCoursesInDepartment(
+      "software-engineering",
+      "csc-406-software-quality-assurance",
+      5,
+      [realA, realB],
+    );
+    assert.deepEqual(
+      relatedCourses.map((c) => c.courseSlug),
+      ["csc-407-formal-methods"],
+    );
+
+    const repoRoot = findRepoRoot();
+    const browserSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "papers", "papers-browser.tsx"),
+      "utf8",
+    );
+    assert.match(
+      browserSource,
+      /getCoursesForDepartmentAndSemester\(\s*activeDepartment\.slug,\s*activeSemesterDef\.label,\s*visiblePapers,?\s*\)/,
+    );
   });
 });

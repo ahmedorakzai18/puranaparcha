@@ -682,6 +682,7 @@ export default function PapersBrowser({
       ? getCoursesForDepartmentAndSemester(
           activeDepartment.slug,
           activeSemesterDef.label,
+          visiblePapers,
         )
       : [];
 

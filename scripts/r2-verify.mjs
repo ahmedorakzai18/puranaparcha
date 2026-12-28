@@ -11,10 +11,10 @@ import {
 } from "@aws-sdk/client-s3";
 
 // Mirrored strictly from src/lib/catalog.ts and src/lib/r2-storage.ts
-const STORAGE_KEY_RE =
+export const STORAGE_KEY_RE =
   /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*\/(?:19|20|21)\d{2}(?:-[a-z0-9]+)+-v[1-9]\d*\.pdf$/;
 const MAX_STORAGE_KEY_LENGTH = 200;
-const EXPECTED_BUCKET = "puranaparcha-papers";
+export const EXPECTED_BUCKET = "puranaparcha-papers";
 const R2_ACCOUNT_ID_RE = /^[a-f0-9]{32}$/i;
 const R2_BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const WHITESPACE_OR_CONTROL_RE = /[\s\u0000-\u001f\u007f]/;
@@ -242,6 +242,7 @@ export function loadRealPapers(repoRoot = defaultRepoRoot) {
 
 function parseCliArgs(argv) {
   let checkOrphans = false;
+  let includePending = false;
   let help = false;
   let envFile = null;
 
@@ -253,6 +254,10 @@ function parseCliArgs(argv) {
     }
     if (token === "--check-orphans") {
       checkOrphans = true;
+      continue;
+    }
+    if (token === "--include-pending") {
+      includePending = true;
       continue;
     }
     if (token === "--env-file" || token.startsWith("--env-file=")) {
@@ -279,7 +284,7 @@ function parseCliArgs(argv) {
     throw new Error(`Unknown argument: ${token}`);
   }
 
-  return { checkOrphans, help, envFile };
+  return { checkOrphans, includePending, help, envFile };
 }
 
 function usageText() {
@@ -289,6 +294,7 @@ function usageText() {
     "Verifies catalog REAL_PAPERS against private R2 (read-only).",
     "",
     "Options:",
+    "  --include-pending  Also verify Real records with pending state and non-null storageKey",
     "  --check-orphans    List up to 1000 objects once and flag unreferenced keys",
     "  --env-file <path>  Named untracked env file (no fallback to .env.local)",
     "  --help             Show this help message",
@@ -371,15 +377,21 @@ export async function runVerify(argv = process.argv.slice(2), deps = {}) {
       const isVerified =
         record.attachment?.state === "available" ||
         record.attachment?.storageKeyVerified === true;
+      const isPendingWithKey =
+        parsed.includePending &&
+        record.attachment?.state === "pending" &&
+        key !== null &&
+        key !== undefined;
 
-      if (!isVerified) {
+      if (!isVerified && !isPendingWithKey) {
         continue;
       }
 
+      const modeLabel = isVerified ? "verified" : "pending";
       checked += 1;
       if (!isValidStorageKey(key)) {
         mismatches += 1;
-        stderr(`[FAIL] ${id}: invalid or missing storageKey for verified Real record.`);
+        stderr(`[FAIL] ${id}: invalid or missing storageKey for ${modeLabel} Real record.`);
         continue;
       }
 
@@ -414,7 +426,9 @@ export async function runVerify(argv = process.argv.slice(2), deps = {}) {
           continue;
         }
 
-        stdout(`[OK] ${id}: verified "${key}" (${actualSize} bytes, ${actualType}).`);
+        stdout(
+          `[OK] ${id}: verified ${isVerified ? "" : "pending "}"${key}" (${actualSize} bytes, ${actualType}).`,
+        );
       } catch (err) {
         mismatches += 1;
         if (isNotFoundError(err)) {

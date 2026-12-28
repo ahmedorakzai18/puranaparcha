@@ -5,6 +5,7 @@ import {
   SAMPLE_ID_MAX,
   SAMPLE_ID_MIN,
   SAMPLE_PAPERS,
+  STANDARD_SEMESTERS,
   SUBJECTS,
   buildCourseSlug,
   isValidRealPaperId,
@@ -132,6 +133,10 @@ const CORE_CONFIDENCE_KEYS: readonly (keyof RealPaperFieldConfidence)[] = [
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const VALID_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const HANDLE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$/;
+const CANONICAL_SEMESTERS = new Set<string>(
+  STANDARD_SEMESTERS.map((semester) => semester.label),
+);
 const MIN_YEAR = 1900;
 const MAX_YEAR = 2100;
 
@@ -404,6 +409,25 @@ function validateProvenanceAndConfidence(
       field: "provenance.cleanedBy",
       message: "provenance.cleanedBy must be null or a non-empty string.",
     });
+  } else if (isNonEmptyString(prov.cleanedBy)) {
+    const cleanedHandle = prov.cleanedBy.trim();
+    const cleanedPii = detectPiiKind(cleanedHandle);
+    if (cleanedPii !== null) {
+      errors.push({
+        recordId,
+        rule: "pii",
+        field: "provenance.cleanedBy",
+        message: `provenance.cleanedBy contains ${cleanedPii} personal data pattern (value redacted).`,
+      });
+    } else if (!HANDLE_RE.test(cleanedHandle)) {
+      errors.push({
+        recordId,
+        rule: "provenance",
+        field: "provenance.cleanedBy",
+        message:
+          "provenance.cleanedBy must be a non-PII handle (1-40 chars: letters, digits, ., _, -).",
+      });
+    }
   }
 
   if (prov.verifiedBy !== null && !isNonEmptyString(prov.verifiedBy)) {
@@ -412,6 +436,39 @@ function validateProvenanceAndConfidence(
       rule: "provenance",
       field: "provenance.verifiedBy",
       message: "provenance.verifiedBy must be null or a non-empty string.",
+    });
+  } else if (isNonEmptyString(prov.verifiedBy)) {
+    const verifiedHandle = prov.verifiedBy.trim();
+    const verifiedPii = detectPiiKind(verifiedHandle);
+    if (verifiedPii !== null) {
+      errors.push({
+        recordId,
+        rule: "pii",
+        field: "provenance.verifiedBy",
+        message: `provenance.verifiedBy contains ${verifiedPii} personal data pattern (value redacted).`,
+      });
+    } else if (!HANDLE_RE.test(verifiedHandle)) {
+      errors.push({
+        recordId,
+        rule: "provenance",
+        field: "provenance.verifiedBy",
+        message:
+          "provenance.verifiedBy must be a non-PII handle (1-40 chars: letters, digits, ., _, -).",
+      });
+    }
+  }
+
+  if (
+    isNonEmptyString(prov.cleanedBy) &&
+    isNonEmptyString(prov.verifiedBy) &&
+    prov.cleanedBy.trim().toLowerCase() === prov.verifiedBy.trim().toLowerCase()
+  ) {
+    errors.push({
+      recordId,
+      rule: "provenance",
+      field: "provenance.verifiedBy",
+      message:
+        "provenance.verifiedBy must be a different person than provenance.cleanedBy (two-eye review).",
     });
   }
 
@@ -550,7 +607,18 @@ function validatePublicTextForPii(
     { field: "sourceStatus", value: record.sourceStatus },
     { field: "updatedStatus", value: record.updatedStatus },
     { field: "title", value: record.title },
+    { field: "course", value: record.course },
+    { field: "teacher", value: record.teacher },
+    { field: "section", value: record.section },
+    { field: "academicTerm", value: record.academicTerm },
+    { field: "variant", value: record.variant },
   ];
+
+  if (Array.isArray(record.courseAliases)) {
+    record.courseAliases.forEach((alias, idx) => {
+      fields.push({ field: `courseAliases[${idx}]`, value: alias });
+    });
+  }
 
   if (Array.isArray(record.topics)) {
     record.topics.forEach((topic, idx) => {
@@ -604,6 +672,7 @@ export function validateCatalog(
   const seenIds = new Map<string, number>();
   const seenSlugs = new Map<string, string>();
   const seenSha256 = new Map<string, string>();
+  const seenStorageKeys = new Map<string, string>();
   const seenLogicalKeys = new Map<string, string>();
 
   if (options.recordsByDepartment) {
@@ -729,6 +798,20 @@ export function validateCatalog(
       });
     }
 
+    if (
+      record.semester !== null &&
+      record.semester !== undefined &&
+      (typeof record.semester !== "string" ||
+        !CANONICAL_SEMESTERS.has(record.semester))
+    ) {
+      errors.push({
+        recordId,
+        rule: "schema",
+        field: "semester",
+        message: `semester "${String(record.semester)}" must be null or canonical ("Semester I" through "Semester VIII").`,
+      });
+    }
+
     const expectedNormalizedCode = normalizeCourseCode(record.courseCode);
     if (record.normalizedCourseCode !== expectedNormalizedCode) {
       errors.push({
@@ -767,11 +850,16 @@ export function validateCatalog(
           record.courseCode,
         );
         if (record.courseSlug !== expectedCourseSlug) {
+          const redactExpected =
+            detectPiiKind(expectedCourseSlug) !== null ||
+            detectPiiKind(record.course) !== null;
           errors.push({
             recordId,
             rule: "catalog-offering",
             field: "courseSlug",
-            message: `courseSlug "${record.courseSlug}" does not match canonical slug "${expectedCourseSlug}".`,
+            message: redactExpected
+              ? `courseSlug "${record.courseSlug}" does not match canonical slug (expected value redacted).`
+              : `courseSlug "${record.courseSlug}" does not match canonical slug "${expectedCourseSlug}".`,
           });
         }
       }
@@ -1001,9 +1089,23 @@ export function validateCatalog(
       }
     }
 
-    // storageKey format & token consistency
+    // storageKey format, uniqueness & token consistency
     if (record.storageKey !== null && record.storageKey !== undefined) {
       validateStorageKeyTokens(recordId, record, deptBySlug, errors);
+      if (typeof record.storageKey === "string") {
+        const normalizedKey = record.storageKey.toLowerCase();
+        const existingKeyOwner = seenStorageKeys.get(normalizedKey);
+        if (existingKeyOwner !== undefined) {
+          errors.push({
+            recordId,
+            rule: "storage-key",
+            field: "storageKey",
+            message: `Duplicate storageKey "${record.storageKey}" (already used by record "${existingKeyOwner}").`,
+          });
+        } else {
+          seenStorageKeys.set(normalizedKey, recordId);
+        }
+      }
     }
 
     // Duplicate logical key detection (without explicit variant distinction)

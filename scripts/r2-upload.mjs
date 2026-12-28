@@ -11,11 +11,11 @@ import {
 // Mirrored strictly from src/lib/catalog.ts, src/lib/catalog-validator.ts, and src/lib/r2-storage.ts
 const REAL_PAPER_ID_MIN = 10001;
 const REAL_PAPER_ID_RE = /^[1-9]\d{4,}$/;
-const STORAGE_KEY_RE =
+export const STORAGE_KEY_RE =
   /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*\/(?:19|20|21)\d{2}(?:-[a-z0-9]+)+-v[1-9]\d*\.pdf$/;
 const MAX_STORAGE_KEY_LENGTH = 200;
-const MAX_REAL_PAPER_FILE_SIZE_BYTES = 5 * 1024 * 1024;
-const WARN_FILE_SIZE_BYTES = 2 * 1024 * 1024;
+export const MAX_REAL_PAPER_FILE_SIZE_BYTES = 5 * 1024 * 1024;
+export const WARN_FILE_SIZE_BYTES = 2 * 1024 * 1024;
 const MIN_YEAR = 1900;
 const MAX_YEAR = 2100;
 const EXPECTED_BUCKET = "puranaparcha-papers";
@@ -25,7 +25,18 @@ const R2_BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const WHITESPACE_OR_CONTROL_RE = /[\s\u0000-\u001f\u007f]/;
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const HANDLE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$/;
+export const HANDLE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$/;
+export const CANONICAL_SEMESTERS = [
+  "Semester I",
+  "Semester II",
+  "Semester III",
+  "Semester IV",
+  "Semester V",
+  "Semester VI",
+  "Semester VII",
+  "Semester VIII",
+];
+const CANONICAL_SEMESTER_SET = new Set(CANONICAL_SEMESTERS);
 const R2_RESPONSE_CONTENT_TYPE = "application/pdf";
 const R2_RESPONSE_CACHE_CONTROL = "private, max-age=300";
 
@@ -48,7 +59,7 @@ const PHONE_PATTERN_RES = [
   /(?<![a-fA-F0-9])\d{10,15}(?![a-fA-F0-9])/,
 ];
 
-const DEPARTMENTS = [
+export const DEPARTMENTS = [
   {
     slug: "accounting-finance",
     aliases: ["accounting", "finance", "af", "acc", "accounting and finance"],
@@ -127,6 +138,7 @@ const OPTIONAL_VALUE_FLAGS = new Set([
   "source-type",
   "cleaned",
   "verified",
+  "verified-date",
   "collected",
   "env-file",
 ]);
@@ -436,7 +448,8 @@ function usageText() {
     "  --source-type <val>    student-scan | student-photo | department-handout |",
     "                         official-portal | digital-original | other",
     "  --cleaned <handle>     Non-PII handle",
-    "  --verified <handle>    Non-PII handle",
+    "  --verified <handle>    Non-PII handle (must differ from --cleaned)",
+    "  --verified-date <date> ISO date YYYY-MM-DD (>= --collected; defaults to today)",
     "  --collected <date>     ISO date YYYY-MM-DD",
     "  --env-file <path>      Named untracked env file (no fallback to .env.local)",
     "  --upload               Explicitly perform HeadObject + PutObject upload",
@@ -583,6 +596,7 @@ function validateMetadata(flags, nowDate) {
 
   const cleanedBy = flags.cleaned ? flags.cleaned.trim() : null;
   const verifiedBy = flags.verified ? flags.verified.trim() : null;
+  const verifiedDateArg = flags["verified-date"] ? flags["verified-date"].trim() : null;
 
   for (const [label, value] of [
     ["--cleaned", cleanedBy],
@@ -592,6 +606,34 @@ function validateMetadata(flags, nowDate) {
     if (!HANDLE_RE.test(value) || detectPiiKind(value) !== null) {
       throw new Error(`Invalid ${label}: must be a non-PII handle (letters, digits, ., _, -)`);
     }
+  }
+
+  if (
+    cleanedBy !== null &&
+    verifiedBy !== null &&
+    cleanedBy.toLowerCase() === verifiedBy.toLowerCase()
+  ) {
+    throw new Error("--verified must be a different person than --cleaned (two-eye review)");
+  }
+
+  if (verifiedDateArg !== null) {
+    if (!isValidIsoDate(verifiedDateArg)) {
+      throw new Error("Invalid --verified-date: must be a valid ISO date (YYYY-MM-DD)");
+    }
+    if (verifiedBy === null) {
+      throw new Error("--verified-date requires --verified");
+    }
+  }
+
+  const verifiedDate = verifiedBy !== null ? (verifiedDateArg ?? defaultDate) : null;
+  if (verifiedDate !== null && verifiedDate < collectedDate) {
+    throw new Error("Invalid --verified-date: cannot be earlier than --collected");
+  }
+
+  if (semester !== null && !CANONICAL_SEMESTER_SET.has(semester)) {
+    throw new Error(
+      'Invalid --semester: must be canonical ("Semester I" through "Semester VIII")',
+    );
   }
 
   for (const [label, value] of [
@@ -617,7 +659,12 @@ function validateMetadata(flags, nowDate) {
     );
   }
 
-  const [, deptToken, courseToken, fileName] = storageKey.split("/");
+  const [instituteToken, deptToken, courseToken, fileName] = storageKey.split("/");
+  if (instituteToken !== "imsciences") {
+    throw new Error(
+      `storageKey institute token "${instituteToken}" must be "imsciences"`,
+    );
+  }
 
   const allowedDeptTokens = new Set([dept.slug.toLowerCase()]);
   for (const alias of dept.aliases) {
@@ -684,6 +731,7 @@ function validateMetadata(flags, nowDate) {
     collectedDate,
     cleanedBy,
     verifiedBy,
+    verifiedDate,
     storageKey,
     recordedDate: defaultDate,
   };
@@ -694,6 +742,8 @@ function buildRecordSkeleton(meta, pdf) {
   if (meta.variant) titleParts.push(`(${meta.variant})`);
   const title = titleParts.join(" ");
   const slugParts = [meta.course, meta.examType, String(meta.year)];
+  if (meta.academicTerm) slugParts.push(meta.academicTerm);
+  if (meta.section) slugParts.push(meta.section);
   if (meta.variant) slugParts.push(meta.variant);
 
   const skeleton = {
@@ -723,7 +773,7 @@ function buildRecordSkeleton(meta, pdf) {
       collectedDate: meta.collectedDate,
       cleanedBy: meta.cleanedBy,
       verifiedBy: meta.verifiedBy,
-      verifiedDate: meta.verifiedBy ? meta.collectedDate : null,
+      verifiedDate: meta.verifiedDate,
       confidenceNotes: null,
       fieldConfidence: {
         courseCode: "Unknown",
@@ -845,6 +895,10 @@ export async function runUpload(argv = process.argv.slice(2), deps = {}) {
     }
   }
 
+  // Checksum note: sha256 is computed locally and emitted in the catalog skeleton
+  // for post-download integrity verification. It is intentionally not sent as R2
+  // object metadata or ChecksumSHA256 here, because R2 ETag is not guaranteed to
+  // equal a file's SHA-256 across upload modes and r2-verify checks size/content-type.
   try {
     await client.send(
       new PutObjectCommand({

@@ -1849,10 +1849,15 @@ export function getCoursesForDepartment(
 export function getCoursesForDepartmentAndSemester(
   departmentSlug: string,
   semesterLabel: string,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): CourseSummary[] {
-  const papers = getPapersForDepartmentAndSemester(departmentSlug, semesterLabel);
+  const deptSemPapers = getPapersForDepartmentAndSemester(
+    departmentSlug,
+    semesterLabel,
+    papers,
+  );
   const byCourse = new Map<string, SamplePaper[]>();
-  for (const paper of papers) {
+  for (const paper of deptSemPapers) {
     const existing = byCourse.get(paper.courseSlug);
     if (existing) existing.push(paper);
     else byCourse.set(paper.courseSlug, [paper]);
@@ -2018,8 +2023,9 @@ export function getRelatedCoursesInDepartment(
   departmentSlug: string,
   excludeCourseSlug: string,
   limit = 5,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): CourseSummary[] {
-  return getCoursesForDepartment(departmentSlug)
+  return getCoursesForDepartment(departmentSlug, papers)
     .filter((course) => course.courseSlug !== excludeCourseSlug)
     .slice(0, limit);
 }

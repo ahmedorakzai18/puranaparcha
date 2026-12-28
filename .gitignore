@@ -36,6 +36,7 @@ yarn-error.log*
 # private R2 upload credentials and local raw papers
 .env.r2-upload.local
 *.r2-upload*
+*.r2-verify*
 raw-papers/
 /*.pdf
 

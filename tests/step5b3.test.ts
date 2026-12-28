@@ -13,11 +13,15 @@ import {
 import {
   DEPARTMENTS,
   REAL_PAPER_ID_MIN,
+  STANDARD_SEMESTERS,
   isValidStorageKey,
   type RealPaperRecord,
   type StorageKey,
 } from "../src/lib/catalog";
-import { MAX_REAL_PAPER_FILE_SIZE_BYTES } from "../src/lib/catalog-validator";
+import {
+  MAX_REAL_PAPER_FILE_SIZE_BYTES,
+  validateCatalog,
+} from "../src/lib/catalog-validator";
 import {
   R2_RESPONSE_CACHE_CONTROL,
   R2_RESPONSE_CONTENT_TYPE,
@@ -40,12 +44,20 @@ type UploadModule = {
     config?: Record<string, string>;
   };
   formatSafeError: (err: unknown) => string;
+  DEPARTMENTS: Array<{ slug: string; aliases: string[] }>;
+  MAX_REAL_PAPER_FILE_SIZE_BYTES: number;
+  WARN_FILE_SIZE_BYTES: number;
+  STORAGE_KEY_RE: RegExp;
+  HANDLE_RE: RegExp;
+  CANONICAL_SEMESTERS: string[];
 };
 
 type VerifyModule = {
   runVerify: (argv?: string[], deps?: Record<string, unknown>) => Promise<number>;
   parseEnvFile: (filePath: string) => Record<string, string>;
   isNotFoundError: (err: unknown) => boolean;
+  STORAGE_KEY_RE: RegExp;
+  EXPECTED_BUCKET: string;
 };
 
 const VALID_ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
@@ -196,12 +208,12 @@ function makeRealRecord(
     course: "Software Quality Assurance",
     courseSlug: "csc-406-software-quality-assurance",
     courseAliases: [],
-    semester: "Semester VII",
-    year: 2025,
-    academicTerm: "Fall 2025",
-    examType: "Midterm",
-    teacher: null,
-    section: null,
+    semester: "semester" in overrides ? (overrides.semester ?? null) : "Semester VII",
+    year: overrides.year ?? 2025,
+    academicTerm: "academicTerm" in overrides ? (overrides.academicTerm ?? null) : "Fall 2025",
+    examType: overrides.examType ?? "Midterm",
+    teacher: "teacher" in overrides ? (overrides.teacher ?? null) : null,
+    section: "section" in overrides ? (overrides.section ?? null) : null,
     status: overrides.status ?? "Real",
     provenance: {
       source: "Student scan",
@@ -215,7 +227,10 @@ function makeRealRecord(
       confidenceNotes: null,
       fieldConfidence: {
         courseCode: "Verified",
-        semester: "Verified",
+        semester:
+          "semester" in overrides && overrides.semester === null
+            ? "Unknown"
+            : "Verified",
         academicTerm: "Verified",
         year: "Verified",
         examType: "Verified",
@@ -224,13 +239,13 @@ function makeRealRecord(
         completeness: "Verified",
       },
     },
-    addedOrder: 10001,
+    addedOrder: overrides.addedOrder ?? 10001,
     topics: [],
     completeness: "Complete",
-    pageCount: 4,
+    pageCount: "pageCount" in overrides ? (overrides.pageCount ?? null) : 4,
     fileSizeBytes:
       "fileSizeBytes" in overrides ? (overrides.fileSizeBytes ?? null) : 128,
-    sha256: "a".repeat(64),
+    sha256: "sha256" in overrides ? (overrides.sha256 ?? null) : "a".repeat(64),
     storageKey: key,
     attachment:
       "attachment" in overrides
@@ -245,6 +260,7 @@ function makeRealRecord(
     sourceStatus: "student-scan",
     solutionsStatus: "No solutions",
     updatedStatus: "2026-12-28",
+    ...("variant" in overrides ? { variant: overrides.variant } : {}),
     ...("withdrawnReason" in overrides
       ? { withdrawnReason: overrides.withdrawnReason }
       : {}),
@@ -291,7 +307,9 @@ describe("Step 5B.3 R2 upload CLI (mocked, zero network)", () => {
       assert.equal(skeleton.attachment?.state, "pending");
       assert.equal(skeleton.provenance.cleanedBy, "ahmed");
       assert.equal(skeleton.provenance.verifiedBy, "partner-1");
-      assert.equal(skeleton.provenance.verifiedDate, "2026-12-20");
+      assert.equal(skeleton.provenance.verifiedDate, "2026-12-29");
+      const valResult = validateCatalog([skeleton]);
+      assert.equal(valResult.ok, true, JSON.stringify(valResult.errors));
     });
   });
 
@@ -822,5 +840,442 @@ describe("Step 5B.3 R2 verify CLI (mocked, zero network)", () => {
     assert.match(errText, /truncated at 1000/i);
     assert.match(io.out.join("\n"), /orphans=1, truncated=true/);
     assertNoSecrets(io);
+  });
+
+  it("handles --include-pending, charset content-type, withdrawn null key, ListObjectsV2 403, unknown/duplicate flags, and bad env files", async (t) => {
+    const mod = await loadVerifyModule();
+    const pendingKey: StorageKey = "imsciences/se/csc-406/2025-final-v1.pdf";
+    const pendingWithKey = makeRealRecord({
+      id: "10003",
+      slug: "sqa-final-2025-pending",
+      examType: "Final",
+      storageKey: pendingKey,
+      fileSizeBytes: 200,
+      attachment: {
+        state: "pending",
+        reference: null,
+        storageKey: pendingKey,
+        storageKeyVerified: false,
+      },
+    });
+    const pendingNullKey = makeRealRecord({
+      id: "10004",
+      slug: "sqa-final-2025-null",
+      examType: "Final",
+      storageKey: null,
+      fileSizeBytes: null,
+      attachment: { state: "pending", reference: null },
+    });
+    const withdrawnNullKey = makeRealRecord({
+      id: "10005",
+      slug: "sqa-midterm-2024-withdrawn",
+      year: 2024,
+      status: "Withdrawn",
+      storageKey: null,
+      fileSizeBytes: null,
+      attachment: { state: "unavailable", reference: null },
+    });
+
+    // Default (without --include-pending): skips pending and withdrawn null -> 0 HeadObject calls
+    let headCalls = 0;
+    const defaultIO = makeIO();
+    const defaultCode = await mod.runVerify([], {
+      env: VALID_ENV,
+      loadPapers: () => [pendingWithKey, pendingNullKey, withdrawnNullKey],
+      stdout: defaultIO.stdout,
+      stderr: defaultIO.stderr,
+      createClient: () => ({
+        send: async () => {
+          headCalls += 1;
+          return { ContentLength: 200, ContentType: "application/pdf" };
+        },
+      }),
+    });
+    assert.equal(defaultCode, 0);
+    assert.equal(headCalls, 0);
+
+    // With --include-pending: verifies pendingWithKey (including charset), skips pendingNullKey & withdrawnNullKey
+    const checkedKeys: string[] = [];
+    const pendingIO = makeIO();
+    const pendingCode = await mod.runVerify(["--include-pending"], {
+      env: VALID_ENV,
+      loadPapers: () => [pendingWithKey, pendingNullKey, withdrawnNullKey],
+      stdout: pendingIO.stdout,
+      stderr: pendingIO.stderr,
+      createClient: () => ({
+        send: async (cmd: HeadObjectCommand) => {
+          checkedKeys.push(cmd.input.Key ?? "");
+          return {
+            ContentLength: 200,
+            ContentType: "application/pdf; charset=utf-8",
+          };
+        },
+      }),
+    });
+    assert.equal(pendingCode, 0);
+    assert.deepEqual(checkedKeys, [pendingKey]);
+    assert.match(pendingIO.out.join("\n"), /verified pending/);
+    assertNoSecrets(pendingIO);
+
+    // ListObjectsV2 403 fails closed with secret-free output
+    const list403IO = makeIO();
+    const list403Code = await mod.runVerify(["--check-orphans"], {
+      env: VALID_ENV,
+      loadPapers: () => [],
+      stdout: list403IO.stdout,
+      stderr: list403IO.stderr,
+      createClient: () => ({
+        send: async () => {
+          throw makeHttpError("AccessDenied", 403, `raw ${VALID_SECRET_KEY}`);
+        },
+      }),
+    });
+    assert.equal(list403Code, 1);
+    assert.match(list403IO.err.join("\n"), /AccessDenied \(status 403\)/);
+    assertNoSecrets(list403IO);
+
+    // Unknown and duplicate flags
+    const unkIO = makeIO();
+    assert.equal(
+      await mod.runVerify(["--bogus"], { stdout: unkIO.stdout, stderr: unkIO.stderr }),
+      1,
+    );
+    const dupIO = makeIO();
+    assert.equal(
+      await mod.runVerify(["--env-file", "a.env", "--env-file", "b.env"], {
+        stdout: dupIO.stdout,
+        stderr: dupIO.stderr,
+      }),
+      1,
+    );
+
+    // Malformed & symlink env-file
+    await withTempDir(async (dir) => {
+      const badEnv = path.join(dir, "bad.env");
+      fs.writeFileSync(badEnv, "NOT_A_KEY_VALUE_PAIR\n");
+      assert.throws(() => mod.parseEnvFile(badEnv), /Invalid env file entry/);
+
+      const badKeyEnv = path.join(dir, "badkey.env");
+      fs.writeFileSync(badKeyEnv, "1BAD=value\n");
+      assert.throws(() => mod.parseEnvFile(badKeyEnv), /Invalid env key name/);
+
+      const linkEnv = path.join(dir, "link.env");
+      try {
+        fs.symlinkSync(badEnv, linkEnv, "file");
+        assert.throws(() => mod.parseEnvFile(linkEnv), /symlink/i);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== "EPERM" && code !== "EACCES") throw err;
+        t.diagnostic("Skipped symlink env test due to OS EPERM/EACCES");
+      }
+    });
+  });
+});
+
+describe("Step 5B.3.1 hardening (validator, upload parity, flags, edge cases)", () => {
+  it("enforces mirrored parity between r2-upload, r2-verify, catalog, and validator", async () => {
+    const uploadMod = await loadUploadModule();
+    const verifyMod = await loadVerifyModule();
+
+    assert.deepEqual(
+      uploadMod.DEPARTMENTS,
+      DEPARTMENTS.map((d) => ({ slug: d.slug, aliases: d.aliases })),
+    );
+    assert.equal(
+      uploadMod.MAX_REAL_PAPER_FILE_SIZE_BYTES,
+      MAX_REAL_PAPER_FILE_SIZE_BYTES,
+    );
+    assert.equal(uploadMod.WARN_FILE_SIZE_BYTES, 2 * 1024 * 1024);
+    assert.equal(uploadMod.STORAGE_KEY_RE.source, verifyMod.STORAGE_KEY_RE.source);
+    assert.equal(verifyMod.EXPECTED_BUCKET, VALID_BUCKET);
+    assert.deepEqual(
+      uploadMod.CANONICAL_SEMESTERS,
+      STANDARD_SEMESTERS.map((s) => s.label),
+    );
+    for (const sample of [
+      "imsciences/se/csc-406/2025-midterm-v1.pdf",
+      "imsciences/se/csc-406/2025-midterm-v0.pdf",
+      "imsciences/se/csc-406/2025-midterm.pdf",
+      "../se/csc-406/2025-midterm-v1.pdf",
+    ]) {
+      assert.equal(
+        uploadMod.STORAGE_KEY_RE.test(sample),
+        isValidStorageKey(sample),
+        `STORAGE_KEY_RE parity mismatch for ${sample}`,
+      );
+    }
+  });
+
+  it("enforces two-eye, handles, unique storageKey, PII fields, and canonical semester in catalog-validator", () => {
+    // Valid baseline
+    assert.equal(validateCatalog([makeRealRecord()]).ok, true);
+
+    // Two-eye case-insensitive
+    const selfReviewed = makeRealRecord();
+    selfReviewed.provenance.cleanedBy = "Ahmed";
+    selfReviewed.provenance.verifiedBy = "ahmed";
+    const twoEyeRes = validateCatalog([selfReviewed]);
+    assert.equal(twoEyeRes.ok, false);
+    assert.ok(
+      twoEyeRes.errors.some(
+        (e) => e.rule === "provenance" && e.field === "provenance.verifiedBy",
+      ),
+    );
+
+    // Handle PII & invalid handle format
+    const piiHandle = makeRealRecord();
+    piiHandle.provenance.cleanedBy = "ahmed@example.com";
+    const piiHandleRes = validateCatalog([piiHandle]);
+    assert.equal(piiHandleRes.ok, false);
+    assert.ok(piiHandleRes.errors.some((e) => e.rule === "pii"));
+    assert.ok(!JSON.stringify(piiHandleRes.errors).includes("ahmed@example.com"));
+
+    const badHandle = makeRealRecord();
+    badHandle.provenance.verifiedBy = "bad handle!";
+    const badHandleRes = validateCatalog([badHandle]);
+    assert.equal(badHandleRes.ok, false);
+    assert.ok(
+      badHandleRes.errors.some(
+        (e) => e.rule === "provenance" && e.field === "provenance.verifiedBy",
+      ),
+    );
+
+    // Duplicate non-null storageKey rejected; two null storageKeys allowed
+    const dupKeyA = makeRealRecord({ id: "10001", slug: "sqa-2025-a" });
+    dupKeyA.sha256 = "a".repeat(64);
+    dupKeyA.variant = "Set A";
+    const dupKeyB = makeRealRecord({ id: "10002", slug: "sqa-2025-b" });
+    dupKeyB.sha256 = "b".repeat(64);
+    dupKeyB.variant = "Set B";
+    const dupKeyRes = validateCatalog([dupKeyA, dupKeyB]);
+    assert.equal(dupKeyRes.ok, false);
+    assert.ok(
+      dupKeyRes.errors.some(
+        (e) => e.rule === "storage-key" && /Duplicate storageKey/i.test(e.message),
+      ),
+    );
+
+    const nullKeyA = makeRealRecord({
+      id: "10001",
+      slug: "sqa-2025-null-a",
+      storageKey: null,
+      sha256: null,
+      fileSizeBytes: null,
+      pageCount: null,
+      attachment: { state: "none", reference: null },
+      variant: "Set A",
+    });
+    const nullKeyB = makeRealRecord({
+      id: "10002",
+      slug: "sqa-2025-null-b",
+      storageKey: null,
+      sha256: null,
+      fileSizeBytes: null,
+      pageCount: null,
+      attachment: { state: "none", reference: null },
+      variant: "Set B",
+    });
+    assert.equal(validateCatalog([nullKeyA, nullKeyB]).ok, true);
+
+    // PII checks on course, teacher, section, academicTerm, variant, courseAliases
+    const piiFields: Array<[string, (r: RealPaperRecord) => void, string]> = [
+      ["course", (r) => { r.course = "Call 03001234567"; }, "03001234567"],
+      ["teacher", (r) => { r.teacher = "prof@example.com"; }, "prof@example.com"],
+      ["section", (r) => { r.section = "Sec 0300-1234567"; }, "0300-1234567"],
+      ["academicTerm", (r) => { r.academicTerm = "Fall user@example.com"; }, "user@example.com"],
+      ["variant", (r) => { r.variant = "Makeup 03111234567"; }, "03111234567"],
+      ["courseAliases[0]", (r) => { r.courseAliases = ["alias@example.com"]; }, "alias@example.com"],
+    ];
+    for (const [field, mutate, secret] of piiFields) {
+      const rec = makeRealRecord();
+      mutate(rec);
+      const res = validateCatalog([rec]);
+      assert.equal(res.ok, false, `expected PII failure for ${field}`);
+      assert.ok(
+        res.errors.some((e) => e.rule === "pii" && e.field === field),
+        `missing pii error on ${field}`,
+      );
+      assert.ok(!JSON.stringify(res.errors).includes(secret), `leaked PII from ${field}`);
+    }
+
+    // Canonical semester enforcement
+    for (const badSem of ["Sem 3", "3rd", "Semester IX", "semester iii"]) {
+      const rec = makeRealRecord({ semester: badSem });
+      const res = validateCatalog([rec]);
+      assert.equal(res.ok, false, `expected semester failure for ${badSem}`);
+      assert.ok(
+        res.errors.some((e) => e.rule === "schema" && e.field === "semester"),
+      );
+    }
+    assert.equal(validateCatalog([makeRealRecord({ semester: null })]).ok, true);
+    assert.equal(
+      validateCatalog([makeRealRecord({ semester: "Semester VIII" })]).ok,
+      true,
+    );
+  });
+
+  it("hardens r2-upload: two-eye, verified-date, semester, institute prefix, course-token, slug term/section, exact 2MiB, flags, env, and secret-free PutObject failure", async (t) => {
+    const mod = await loadUploadModule();
+    await withTempDir(async (dir) => {
+      const pdfPath = path.join(dir, "paper.pdf");
+      fs.writeFileSync(pdfPath, makeValidPdfBuffer(2 * 1024 * 1024));
+
+      // Exact 2 MiB passes with zero 2 MiB warning
+      const exactIO = makeIO();
+      const exactCode = await mod.runUpload(
+        baseUploadArgs(pdfPath, ["--semester", "Semester VII"]),
+        {
+          cwd: dir,
+          env: {},
+          stdout: exactIO.stdout,
+          stderr: exactIO.stderr,
+          now: () => new Date("2026-12-29T00:00:00Z"),
+        },
+      );
+      assert.equal(exactCode, 0);
+      assert.equal(exactIO.err.length, 0, "exact 2 MiB should not warn");
+
+      // Explicit --verified-date >= --collected
+      const vdIO = makeIO();
+      const vdCode = await mod.runUpload(
+        baseUploadArgs(pdfPath, ["--verified-date", "2026-12-25"]),
+        {
+          cwd: dir,
+          env: {},
+          stdout: vdIO.stdout,
+          stderr: vdIO.stderr,
+          now: () => new Date("2026-12-29T00:00:00Z"),
+        },
+      );
+      assert.equal(vdCode, 0);
+      const vdSkeleton = JSON.parse(vdIO.out.slice(1).join("\n")) as RealPaperRecord;
+      assert.equal(vdSkeleton.provenance.verifiedDate, "2026-12-25");
+      assert.equal(validateCatalog([vdSkeleton]).ok, true);
+
+      // Unverified skeleton sets verifiedDate = null
+      const unvArgs = baseUploadArgs(pdfPath).filter(
+        (v, i, arr) => v !== "--verified" && arr[i - 1] !== "--verified",
+      );
+      const unvIO = makeIO();
+      const unvCode = await mod.runUpload(unvArgs, {
+        cwd: dir,
+        env: {},
+        stdout: unvIO.stdout,
+        stderr: unvIO.stderr,
+        now: () => new Date("2026-12-29T00:00:00Z"),
+      });
+      assert.equal(unvCode, 0);
+      const unvSkeleton = JSON.parse(unvIO.out.slice(1).join("\n")) as RealPaperRecord;
+      assert.equal(unvSkeleton.provenance.verifiedDate, null);
+      assert.equal(validateCatalog([unvSkeleton]).ok, true);
+
+      // Slug disambiguates term & section deterministically
+      const slugIO1 = makeIO();
+      assert.equal(
+        await mod.runUpload(
+          baseUploadArgs(pdfPath, ["--term", "Fall 2025", "--section", "A"]),
+          {
+            cwd: dir,
+            env: {},
+            stdout: slugIO1.stdout,
+            stderr: slugIO1.stderr,
+            now: () => new Date("2026-12-29T00:00:00Z"),
+          },
+        ),
+        0,
+      );
+      const slugIO2 = makeIO();
+      assert.equal(
+        await mod.runUpload(
+          baseUploadArgs(pdfPath, ["--term", "Spring 2025", "--section", "B"]),
+          {
+            cwd: dir,
+            env: {},
+            stdout: slugIO2.stdout,
+            stderr: slugIO2.stderr,
+            now: () => new Date("2026-12-29T00:00:00Z"),
+          },
+        ),
+        0,
+      );
+      const s1 = JSON.parse(slugIO1.out.slice(1).join("\n")) as RealPaperRecord;
+      const s2 = JSON.parse(slugIO2.out.slice(1).join("\n")) as RealPaperRecord;
+      assert.notEqual(s1.slug, s2.slug);
+      assert.match(s1.slug, /fall-2025-a$/);
+      assert.match(s2.slug, /spring-2025-b$/);
+
+      // Reject cases: two-eye, verified-date < collected, bad semester, segment1 != imsciences, course-token mismatch
+      const replaceFlag = (args: string[], flag: string, val: string): string[] => {
+        const out: string[] = [];
+        for (let i = 0; i < args.length; i += 2) {
+          if (args[i] !== flag) out.push(args[i], args[i + 1]);
+        }
+        out.push(flag, val);
+        return out;
+      };
+      const rejectCases: Array<[string, string[], RegExp]> = [
+        ["two-eye case-insensitive", replaceFlag(baseUploadArgs(pdfPath), "--verified", "AHMED"), /two-eye/i],
+        ["verified-date before collected", [...baseUploadArgs(pdfPath), "--verified-date", "2026-12-19"], /earlier than/i],
+        ["non-canonical semester", [...baseUploadArgs(pdfPath), "--semester", "Sem 3"], /canonical/i],
+        ["non-imsciences segment1", replaceFlag(baseUploadArgs(pdfPath), "--key", "other/se/csc-406/2025-midterm-v1.pdf"), /imsciences/i],
+        ["course-token mismatch", replaceFlag(baseUploadArgs(pdfPath), "--key", "imsciences/se/csc-999/2025-midterm-v1.pdf"), /course token/i],
+        ["unknown flag", [...baseUploadArgs(pdfPath), "--unknown-flag", "x"], /Unknown flag/i],
+        ["duplicate flag", [...baseUploadArgs(pdfPath), "--id", "10002"], /Duplicate flag/i],
+      ];
+      for (const [label, args, pattern] of rejectCases) {
+        const io = makeIO();
+        const code = await mod.runUpload(args, {
+          cwd: dir,
+          env: {},
+          stdout: io.stdout,
+          stderr: io.stderr,
+          now: () => new Date("2026-12-29T00:00:00Z"),
+        });
+        assert.equal(code, 1, `${label} should fail`);
+        assert.match(io.err.join("\n"), pattern, label);
+      }
+
+      // PutObject failure is secret-free
+      const putFailIO = makeIO();
+      const putFailCode = await mod.runUpload(
+        [...baseUploadArgs(pdfPath), "--upload"],
+        {
+          cwd: dir,
+          env: VALID_ENV,
+          stdout: putFailIO.stdout,
+          stderr: putFailIO.stderr,
+          now: () => new Date("2026-12-29T00:00:00Z"),
+          createClient: () => ({
+            send: async (cmd: unknown) => {
+              if (cmd instanceof HeadObjectCommand) {
+                throw makeHttpError("NotFound", 404);
+              }
+              throw makeHttpError(
+                "InternalError",
+                500,
+                `raw ${VALID_SECRET_KEY} ${VALID_ACCESS_KEY} ${VALID_ACCOUNT_ID}`,
+              );
+            },
+          }),
+        },
+      );
+      assert.equal(putFailCode, 1);
+      assert.match(putFailIO.err.join("\n"), /InternalError \(status 500\)/);
+      assertNoSecrets(putFailIO);
+
+      // Malformed & symlink env-file
+      const badEnv = path.join(dir, "bad.env");
+      fs.writeFileSync(badEnv, "BADLINE\n");
+      assert.throws(() => mod.parseEnvFile(badEnv), /Invalid env file entry/);
+      const linkEnv = path.join(dir, "link.env");
+      try {
+        fs.symlinkSync(badEnv, linkEnv, "file");
+        assert.throws(() => mod.parseEnvFile(linkEnv), /symlink/i);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== "EPERM" && code !== "EACCES") throw err;
+        t.diagnostic("Skipped symlink env test due to OS EPERM/EACCES");
+      }
+    });
   });
 });
