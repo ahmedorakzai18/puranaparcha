@@ -9,10 +9,16 @@ export function isWithdrawnPaper(
   return paper.status === "Withdrawn";
 }
 
+/**
+ * Returns only visible papers with explicit status "Real" or "Sample".
+ * Withdrawn and unrecognized statuses are always excluded.
+ */
 export function getVisiblePapers(
   papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): SamplePaper[] {
-  return papers.filter((paper) => !isWithdrawnPaper(paper));
+  return papers.filter(
+    (paper) => paper.status === "Real" || paper.status === "Sample",
+  );
 }
 
 export type PaperStatusCounts = {
@@ -229,7 +235,11 @@ export type PaperAttachment = {
   state: AttachmentState;
   /** Legacy/non-R2 metadata reference; never sufficient by itself for "available". */
   reference?: string | null;
-  /** Versioned private R2 object key; required with storageKeyVerified=true for "available". */
+  /**
+   * Optional versioned private R2 object key. For `RealPaperRecord`, the
+   * record-level `storageKey` is authoritative; if present here as well, it
+   * must match the record-level key exactly (null or mismatch fails closed).
+   */
   storageKey?: StorageKey | null;
   /** True only after the private R2 object key has been verified for availability. */
   storageKeyVerified?: boolean;
@@ -249,6 +259,7 @@ const VALID_ATTACHMENT_STATES = new Set<AttachmentState>([
 const APP_NAVIGATION_SEGMENTS = new Set([
   "about",
   "accessibility",
+  "api",
   "changelog",
   "contact",
   "contribute",
@@ -344,7 +355,12 @@ export function isValidFileReference(reference: unknown): reference is string {
  * - Sample papers and unrecognized statuses can never expose files ("none").
  * - Missing, malformed, or unknown attachment metadata defaults to "unavailable".
  * - "available" requires Real status + storageKeyVerified === true + a valid
- *   private R2 storageKey (matching record.storageKey if both are present).
+ *   private R2 storageKey. For `RealPaperRecord` (when `"storageKey" in paper`),
+ *   the record-level `storageKey` is authoritative: null/invalid fails closed
+ *   even if `attachment.storageKey` is valid and verified, and a null or
+ *   mismatched `attachment.storageKey` also fails closed. Backward-compatible
+ *   fixtures without a record-level `storageKey` property may still supply a
+ *   verified valid `attachment.storageKey`.
  *   Legacy `reference` paths and free-text `fileStatus` never enable availability.
  */
 export function getAttachmentState(
@@ -367,22 +383,32 @@ export function getAttachmentState(
     return "unavailable";
   }
   if (attachment.state === "available") {
-    const recordStorageKey =
-      "storageKey" in paper ? paper.storageKey : undefined;
-    const attachmentStorageKey = attachment.storageKey;
-    const effectiveKey = attachmentStorageKey ?? recordStorageKey;
-    if (
-      attachment.storageKeyVerified !== true ||
-      !isValidStorageKey(effectiveKey)
-    ) {
+    if (attachment.storageKeyVerified !== true) {
       return "unavailable";
     }
+    const hasRecordStorageKey = "storageKey" in paper;
+    const recordStorageKey = hasRecordStorageKey ? paper.storageKey : undefined;
+    const hasAttachmentStorageKey = "storageKey" in attachment;
+    const attachmentStorageKey = attachment.storageKey;
+
+    if (hasRecordStorageKey) {
+      if (recordStorageKey === null || !isValidStorageKey(recordStorageKey)) {
+        return "unavailable";
+      }
+      if (hasAttachmentStorageKey && attachmentStorageKey !== undefined) {
+        if (
+          attachmentStorageKey === null ||
+          attachmentStorageKey !== recordStorageKey
+        ) {
+          return "unavailable";
+        }
+      }
+      return "available";
+    }
+
     if (
-      attachmentStorageKey !== undefined &&
-      attachmentStorageKey !== null &&
-      recordStorageKey !== undefined &&
-      recordStorageKey !== null &&
-      attachmentStorageKey !== recordStorageKey
+      attachmentStorageKey === null ||
+      !isValidStorageKey(attachmentStorageKey)
     ) {
       return "unavailable";
     }
@@ -654,13 +680,43 @@ export type RealPaperRecord = Omit<SamplePaper, "status" | "provenance"> & {
   sha256: Sha256Hex | null;
   /** Versioned private R2 object key; null if metadata-only (no file yet). */
   storageKey: StorageKey | null;
+  /**
+   * Optional distinguishing label for duplicate exam slots in the same
+   * course/year/exam (e.g. "Makeup", "Set A", "Set B"). Null or omitted for
+   * standard single-sitting papers.
+   */
+  variant?: string | null;
   provenance: RealPaperProvenance;
   /** Internal-only moderation/withdrawal reason. Never expose publicly. */
   withdrawnReason?: string | null;
 };
 
-/** Public-safe projection guaranteed to omit `withdrawnReason` and private R2 `storageKey`. */
-export type PublicPaper = SamplePaper;
+/** Public-safe attachment metadata: never carries `storageKey`, `storageKeyVerified`, or raw references. */
+export type PublicAttachment = {
+  state: AttachmentState;
+  reference: null;
+};
+
+/**
+ * Planned public file-access contract for Step 5A.4 signed/proxied R2 routes.
+ * Type-only contract for now: always populated as `unavailable` / `null` in
+ * `toPublicPaper()` until the server route ships. No UI consumes this yet.
+ */
+export type PublicFileAccess = {
+  state: AttachmentState;
+  viewUrl: string | null;
+  downloadUrl: string | null;
+};
+
+/**
+ * Public-safe projection guaranteed to omit `withdrawnReason` and private R2
+ * `storageKey`. Narrowing `attachment` prevents an un-projected
+ * `RealPaperRecord` from cleanly satisfying `PublicPaper`.
+ */
+export type PublicPaper = Omit<SamplePaper, "attachment"> & {
+  attachment?: PublicAttachment;
+  fileAccess?: PublicFileAccess;
+};
 
 /**
  * Projects a SamplePaper or internal RealPaperRecord into a public-safe object:
@@ -668,12 +724,18 @@ export type PublicPaper = SamplePaper;
  * - Never includes private R2 `storageKey` or `storageKeyVerified`
  * - Never leaks internal provenance fields (`confidenceNotes`, `cleanedBy`, `verifiedBy`, etc.)
  * - Fails closed on public `attachment.state` (never marks "available" without a server R2 route)
+ * - Populates `fileAccess` as unavailable/null until Step 5A.4 R2 route ships
  */
 export function toPublicPaper(paper: SamplePaper | RealPaperRecord): PublicPaper {
   const derivedState = getAttachmentState(paper);
-  const publicAttachment: PaperAttachment = {
+  const publicAttachment: PublicAttachment = {
     state: derivedState === "available" ? "unavailable" : derivedState,
     reference: null,
+  };
+  const publicFileAccess: PublicFileAccess = {
+    state: "unavailable",
+    viewUrl: null,
+    downloadUrl: null,
   };
   const base: PublicPaper = {
     id: paper.id,
@@ -702,6 +764,7 @@ export function toPublicPaper(paper: SamplePaper | RealPaperRecord): PublicPaper
     addedOrder: paper.addedOrder,
     topics: [...paper.topics],
     attachment: publicAttachment,
+    fileAccess: publicFileAccess,
     fileStatus: paper.fileStatus,
     sourceStatus: paper.sourceStatus,
     solutionsStatus: paper.solutionsStatus,

@@ -33,10 +33,31 @@ export const REAL_PAPERS: readonly RealPaperRecord[] = Object.values(
 export function getRealPapersForDepartment(
   departmentSlug: string,
 ): readonly RealPaperRecord[] {
-  return REAL_PAPERS_BY_DEPARTMENT[departmentSlug.trim().toLowerCase()] ?? [];
+  const key = departmentSlug.trim().toLowerCase();
+  if (!Object.hasOwn(REAL_PAPERS_BY_DEPARTMENT, key)) {
+    return [];
+  }
+  return REAL_PAPERS_BY_DEPARTMENT[key];
 }
 
-/** Public-safe projection of all Real paper records (never exposes withdrawnReason or storageKey). */
-export function getPublicRealPapers(): PublicPaper[] {
-  return REAL_PAPERS.map(toPublicPaper);
+/**
+ * Public-safe projection of all Real paper records, INCLUDING withdrawn
+ * records so paper detail routes can render safe withdrawn tombstones.
+ * Never exposes `withdrawnReason`, private R2 `storageKey`, or internal
+ * provenance fields.
+ */
+export function getPublicRealPapers(
+  records: readonly RealPaperRecord[] = REAL_PAPERS,
+): PublicPaper[] {
+  return records.map(toPublicPaper);
+}
+
+/**
+ * Public-safe projection of visible Real paper records only.
+ * Excludes withdrawn records (tombstones) and any unrecognized statuses.
+ */
+export function getVisiblePublicRealPapers(
+  records: readonly RealPaperRecord[] = REAL_PAPERS,
+): PublicPaper[] {
+  return getPublicRealPapers(records).filter((paper) => paper.status === "Real");
 }

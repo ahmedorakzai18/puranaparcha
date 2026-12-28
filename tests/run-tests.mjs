@@ -20,7 +20,7 @@ try {
       "--moduleResolution",
       "node",
       "--target",
-      "ES2020",
+      "ES2022",
       "--esModuleInterop",
       "--strict",
       "--skipLibCheck",
@@ -36,6 +36,7 @@ try {
       path.join(repoRoot, "tests", "step4b3.test.ts"),
       path.join(repoRoot, "tests", "step5a1.test.ts"),
       path.join(repoRoot, "tests", "step5a2.test.ts"),
+      path.join(repoRoot, "tests", "step5a21.test.ts"),
     ],
     { cwd: repoRoot, stdio: "inherit" },
   );
@@ -52,6 +53,7 @@ try {
       path.join(outDir, "tests", "step4b3.test.js"),
       path.join(outDir, "tests", "step5a1.test.js"),
       path.join(outDir, "tests", "step5a2.test.js"),
+      path.join(outDir, "tests", "step5a21.test.js"),
     ];
     const run = spawnSync(process.execPath, ["--test", ...testFiles], {
       cwd: repoRoot,
