@@ -14,7 +14,8 @@ import {
   SAMPLE_PAPERS,
   SITE_NAME,
   SITE_TAGLINE,
-  getVisiblePapers,
+  formatAvailabilitySummary,
+  getPaperStatusCounts,
 } from "@/lib/catalog";
 import {
   getIndexingDecision,
@@ -37,7 +38,8 @@ export const metadata: Metadata = {
 };
 
 export default function AboutPage() {
-  const visiblePaperCount = getVisiblePapers(SAMPLE_PAPERS).length;
+  const counts = getPaperStatusCounts(SAMPLE_PAPERS);
+  const availabilitySummary = formatAvailabilitySummary(counts);
   return (
     <article className="flex flex-col gap-6">
       <InfoPageHeader
@@ -62,15 +64,18 @@ export default function AboutPage() {
 
         <section className="flex flex-col gap-2">
           <h2 className="text-base font-semibold text-ink">
-            Current status: sample preview only
+            Current archive status
           </h2>
           <p>
-            The archive currently contains {visiblePaperCount} placeholder
-            sample listings across {PREVIEW_COURSE_COUNT} courses in Software
-            Engineering, {PREVIEW_SEMESTER} ({PREVIEW_YEAR_RANGE}). No real exam
-            PDFs, scanned papers, sources, or solutions are attached yet. The
-            other {DEPARTMENTS.length - 1} departments are listed so the full
-            structure is ready before real contributions launch.
+            {counts.visible === 0
+              ? "No papers are available yet."
+              : `The archive currently contains ${availabilitySummary} across ${PREVIEW_COURSE_COUNT} ${PREVIEW_COURSE_COUNT === 1 ? "course" : "courses"} in Software Engineering, ${PREVIEW_SEMESTER} (${PREVIEW_YEAR_RANGE}).${
+                  counts.real === 0
+                    ? " No real exam files, verified sources, or solutions are attached yet."
+                    : ""
+                }`}{" "}
+            The other {DEPARTMENTS.length - 1} departments are listed so the
+            full structure is ready as contributions grow.
           </p>
           <p>
             You can browse the index at{" "}

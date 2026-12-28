@@ -14,10 +14,14 @@ import PaperRow from "@/components/paper-row";
 import { track } from "@/lib/analytics";
 import {
   DEPARTMENTS,
-  countPapersForDepartment,
+  SAMPLE_PAPERS,
+  formatAvailabilitySummary,
+  formatShortCountLabel,
   getDepartmentBySlug,
   getDepartmentPath,
   getDidYouMeanSuggestions,
+  getPaperStatusCounts,
+  getPapersForDepartment,
 } from "@/lib/catalog";
 import { buildNormalizedPageUrl } from "@/lib/paper-routes";
 import {
@@ -44,6 +48,17 @@ export default function SearchClient() {
   const searchParams = useSearchParams();
   const filters = parseSearchFilters(searchParams);
   const result = runSearch(filters);
+  const archiveCounts = useMemo(() => getPaperStatusCounts(SAMPLE_PAPERS), []);
+  const resultCounts = useMemo(
+    () => getPaperStatusCounts(result.items),
+    [result.items],
+  );
+  const totalSummaryPhrase =
+    result.total === result.items.length
+      ? formatAvailabilitySummary(resultCounts)
+      : result.total === 1
+        ? "1 listing"
+        : `${result.total} listings`;
 
   const normalizedPageUrl = useMemo(
     () => buildNormalizedPageUrl(pathname, searchParams, result.page),
@@ -715,10 +730,8 @@ export default function SearchClient() {
               className="text-sm text-ink-secondary"
             >
               {result.total === 0
-                ? "0 matching sample listings"
-                : `Showing ${startItem}–${endItem} of ${result.total} ${
-                    result.total === 1 ? "sample listing" : "sample listings"
-                  }`}
+                ? "0 matching listings"
+                : `Showing ${startItem}–${endItem} of ${totalSummaryPhrase}`}
               {highlightTerm ? ` for "${highlightTerm}"` : ""}
             </p>
 
@@ -758,7 +771,7 @@ export default function SearchClient() {
               </h2>
               <ul className="divide-y divide-rule border border-rule bg-surface">
                 {result.matchingDepartments.map((dept) => {
-                  const count = countPapersForDepartment(dept.slug);
+                  const deptPapers = getPapersForDepartment(dept.slug);
                   return (
                     <li key={dept.slug}>
                       <Link
@@ -769,7 +782,7 @@ export default function SearchClient() {
                           {dept.name}
                         </span>
                         <span className="shrink-0 text-xs tabular-nums text-ink-secondary">
-                          {count > 0 ? `${count} sample` : "0 papers"}
+                          {formatShortCountLabel(deptPapers)}
                         </span>
                       </Link>
                     </li>
@@ -783,11 +796,16 @@ export default function SearchClient() {
             <div className="flex flex-col items-start gap-4 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5 sm:py-7">
               <div className="flex flex-col gap-1.5">
                 <h2 className="text-base font-semibold text-ink">
-                  No matching sample listings
+                  No matching listings
                 </h2>
                 <p className="max-w-xl text-sm text-ink-secondary">
-                  Only 12 Software Engineering Semester III sample listings are
-                  indexed right now. No real PDFs are uploaded yet.
+                  {archiveCounts.visible === 0
+                    ? "No papers are available yet."
+                    : `The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
+                        archiveCounts.real === 0
+                          ? " No real paper files are attached yet."
+                          : ""
+                      }`}
                 </p>
               </div>
 

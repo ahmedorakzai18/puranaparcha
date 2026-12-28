@@ -1,7 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import InfoPageHeader from "@/components/info-page-header";
-import { SITE_NAME } from "@/lib/catalog";
+import {
+  PREVIEW_SEMESTER,
+  SAMPLE_PAPERS,
+  SITE_NAME,
+  formatAvailabilitySummary,
+  getPaperStatusCounts,
+} from "@/lib/catalog";
 import {
   getIndexingDecision,
   getRobotsMetadata,
@@ -23,11 +29,13 @@ export const metadata: Metadata = {
 };
 
 export default function HelpPage() {
+  const counts = getPaperStatusCounts(SAMPLE_PAPERS);
+  const availabilitySummary = formatAvailabilitySummary(counts);
   return (
     <article className="flex flex-col gap-6">
       <InfoPageHeader
         title="Help / FAQ"
-        description={`Quick answers for using ${SITE_NAME} during the sample preview.`}
+        description={`Quick answers for using ${SITE_NAME}.`}
       />
 
       <div className="flex max-w-3xl flex-col divide-y divide-rule border-y border-rule">
@@ -52,13 +60,12 @@ export default function HelpPage() {
 
         <section className="flex flex-col gap-1.5 py-4">
           <h2 className="text-base font-semibold text-ink">
-            Why are listings marked SAMPLE with no PDFs?
+            Why are listings marked SAMPLE with no files?
           </h2>
           <p className="text-sm leading-relaxed text-ink-secondary">
-            This version is a frontend preview showing how the department
-            archive works before real uploads open. All 12 listings under
-            Software Engineering, Semester III are placeholder entries with no
-            files, sources, or solutions attached yet.
+            {counts.real === 0 && counts.sample > 0
+              ? `This version currently holds ${availabilitySummary} under Software Engineering, ${PREVIEW_SEMESTER} to show how the department archive works before real uploads open. Sample entries have no files, verified sources, or solutions attached yet.`
+              : `Currently the archive includes ${availabilitySummary}. Any listing marked SAMPLE is a placeholder preview without an attached exam file.`}
           </p>
         </section>
 

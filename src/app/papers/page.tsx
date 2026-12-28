@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { SITE_NAME } from "@/lib/catalog";
 import {
   buildPapersMetadataDescription,
+  buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -18,10 +19,17 @@ export async function generateMetadata({
     { routeType: "papers", queryParams },
     config,
   );
+  const title = `Browse Past Papers | ${SITE_NAME}`;
+  const description = buildPapersMetadataDescription(config.papers);
 
   return {
-    title: `Browse Papers | ${SITE_NAME}`,
-    description: buildPapersMetadataDescription(config.papers),
+    title,
+    description,
+    ...buildSocialMetadata({
+      title,
+      description,
+      canonicalUrl: decision.canonicalUrl,
+    }),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,

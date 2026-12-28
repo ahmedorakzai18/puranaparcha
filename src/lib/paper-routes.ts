@@ -25,8 +25,34 @@ import {
   type SemesterDefinition,
   type Subject,
 } from "./catalog";
-import type { FilterSelection } from "./filters";
-import type { SearchSort } from "./search";
+import {
+  filterPapers,
+  type FilterSelection,
+} from "./filters";
+import {
+  PAGE_SIZE,
+  scorePaperForQuery,
+  type SearchSort,
+} from "./search";
+
+/**
+ * Recognized query parameter keys normalized to lowercase before parsing.
+ * Values are preserved verbatim (never lowercased or transformed here).
+ */
+export const RECOGNIZED_QUERY_KEYS = new Set([
+  "q",
+  "dept",
+  "semester",
+  "subject",
+  "course",
+  "exam",
+  "year",
+  "teacher",
+  "section",
+  "status",
+  "sort",
+  "page",
+]);
 
 /**
  * Static child segments under /departments/[dept]/ that must never be treated
@@ -109,18 +135,75 @@ export function getDefaultSort(q?: string | null): SearchSort {
   return q && q.trim() ? "best" : "year";
 }
 
-function getAllQueryValues(params: RawQueryParams, key: string): string[] {
+export function getRawQueryEntries(
+  params: RawQueryParams | null | undefined,
+): Array<[string, string]> {
+  if (!params) {
+    return [];
+  }
   if (
-    typeof (params as URLSearchParams).getAll === "function" &&
+    typeof (params as URLSearchParams).entries === "function" &&
     !(params instanceof Array)
   ) {
-    return (params as URLSearchParams).getAll(key);
+    return Array.from((params as URLSearchParams).entries());
   }
-  const record = params as Record<string, string | string[] | undefined>;
-  const value = record[key];
-  if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value;
-  return [];
+  if (
+    typeof (params as { getAll(name: string): string[] }).getAll === "function" &&
+    !(params instanceof Array)
+  ) {
+    const entries: Array<[string, string]> = [];
+    for (const key of RECOGNIZED_QUERY_KEYS) {
+      for (const value of (params as { getAll(name: string): string[] }).getAll(key)) {
+        entries.push([key, value]);
+      }
+    }
+    return entries;
+  }
+  const entries: Array<[string, string]> = [];
+  for (const [key, value] of Object.entries(
+    params as Record<string, string | string[] | undefined>,
+  )) {
+    if (typeof value === "string") {
+      entries.push([key, value]);
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        entries.push([key, item]);
+      }
+    }
+  }
+  return entries;
+}
+
+/**
+ * Normalizes recognized query parameter KEYS to canonical lowercase names while
+ * preserving parameter order and exact values (search text, teacher names,
+ * course codes, legacy aliases). Unknown keys are kept unchanged.
+ */
+export function normalizeQueryParams(
+  params: RawQueryParams | null | undefined,
+): URLSearchParams {
+  const normalized = new URLSearchParams();
+  for (const [rawKey, rawValue] of getRawQueryEntries(params)) {
+    const trimmedKey = rawKey.trim();
+    if (!trimmedKey) continue;
+    const lowerKey = trimmedKey.toLowerCase();
+    normalized.append(
+      RECOGNIZED_QUERY_KEYS.has(lowerKey) ? lowerKey : trimmedKey,
+      rawValue,
+    );
+  }
+  return normalized;
+}
+
+function getAllQueryValues(params: RawQueryParams, key: string): string[] {
+  const target = key.toLowerCase();
+  const values: string[] = [];
+  for (const [rawKey, rawValue] of getRawQueryEntries(params)) {
+    if (rawKey.trim().toLowerCase() === target) {
+      values.push(rawValue);
+    }
+  }
+  return values;
 }
 
 function getFirstNonEmpty(params: RawQueryParams, key: string): string {
@@ -225,39 +308,150 @@ function resolvePageParam(rawValues: string[]): {
   return { page, needsNormalization, hasConflict: false };
 }
 
+export type PaginationResult = {
+  totalItems: number;
+  pageSize: number;
+  totalPages: number;
+  safePage: number;
+  startIndex: number;
+  endIndex: number;
+  isOutOfRange: boolean;
+};
+
+/**
+ * Shared pure pagination clamp used identically by browser UI and SEO metadata.
+ * Always yields safePage >= 1 and <= totalPages; empty/invalid inputs yield page 1.
+ */
+export function normalizePagination(
+  totalItems: number,
+  requestedPage: number,
+  pageSize: number = PAGE_SIZE,
+): PaginationResult {
+  const safeTotal =
+    Number.isFinite(totalItems) && totalItems > 0 ? Math.floor(totalItems) : 0;
+  const safePageSize =
+    Number.isFinite(pageSize) && pageSize > 0 ? Math.floor(pageSize) : PAGE_SIZE;
+  const totalPages = Math.max(1, Math.ceil(safeTotal / safePageSize));
+  const normalizedRequested =
+    Number.isSafeInteger(requestedPage) && requestedPage >= 1
+      ? requestedPage
+      : 1;
+  const safePage = Math.min(Math.max(1, normalizedRequested), totalPages);
+  const startIndex = (safePage - 1) * safePageSize;
+  const endIndex = Math.min(startIndex + safePageSize, safeTotal);
+  return {
+    totalItems: safeTotal,
+    pageSize: safePageSize,
+    totalPages,
+    safePage,
+    startIndex,
+    endIndex,
+    isOutOfRange: normalizedRequested !== safePage,
+  };
+}
+
+/**
+ * Shared filter + score + sort pipeline used identically by PapersBrowser and
+ * canonical pagination metadata so matching counts can never drift.
+ */
+export function applyResultsFilterAndSort(
+  state: PaperRouteState,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+  invalidQueryFilters: readonly InvalidQueryFilter[] = [],
+): { matched: SamplePaper[]; sorted: SamplePaper[]; scores: Map<string, number> } {
+  if (invalidQueryFilters.length > 0) {
+    return { matched: [], sorted: [], scores: new Map<string, number>() };
+  }
+
+  const baseMatched = filterPapers(toFilterSelection(state), papers);
+  const scores = new Map<string, number>();
+  let matched: SamplePaper[];
+
+  if (!state.q) {
+    matched = baseMatched;
+  } else {
+    matched = [];
+    for (const paper of baseMatched) {
+      const res = scorePaperForQuery(paper, state.q);
+      if (res.matched) {
+        scores.set(paper.id, res.score);
+        matched.push(paper);
+      }
+    }
+  }
+
+  const sorted = [...matched];
+  sorted.sort((a, b) => {
+    if (state.sort === "best" && state.q) {
+      const diff = (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0);
+      if (diff !== 0) return diff;
+    }
+
+    if (state.sort === "course") {
+      const byCourse = a.course.localeCompare(b.course);
+      if (byCourse !== 0) return byCourse;
+      if (b.year !== a.year) return b.year - a.year;
+      return a.examType.localeCompare(b.examType);
+    }
+
+    if (state.sort === "recent") {
+      return b.addedOrder - a.addedOrder;
+    }
+
+    if (b.year !== a.year) return b.year - a.year;
+    const byCourse = a.course.localeCompare(b.course);
+    if (byCourse !== 0) return byCourse;
+    return a.examType.localeCompare(b.examType);
+  });
+
+  return { matched, sorted, scores };
+}
+
 /**
  * Returns the normalized pagination URL when raw `page` values disagree with the
- * rendered `safePage` (or are non-canonical/repeated). Returns null when the URL
- * already matches `safePage`, preventing redirect loops.
+ * rendered `safePage` (or are non-canonical/repeated/uppercase). Returns null when
+ * the URL already matches `safePage`, preventing redirect loops.
  */
 export function buildNormalizedPageUrl(
   pathname: string,
-  searchParams: URLSearchParams | { getAll(name: string): string[]; toString(): string },
+  searchParams: RawQueryParams | { getAll(name: string): string[]; toString(): string },
   safePage: number,
 ): string | null {
-  const rawPageValues = searchParams.getAll("page");
+  const normalizedParams = normalizeQueryParams(
+    typeof (searchParams as URLSearchParams).entries === "function"
+      ? (searchParams as RawQueryParams)
+      : new URLSearchParams(searchParams.toString()),
+  );
+  const rawPageValues = normalizedParams.getAll("page");
   if (rawPageValues.length === 0) {
     return null;
   }
 
+  const originalRawKeys = getRawQueryEntries(
+    typeof (searchParams as URLSearchParams).entries === "function"
+      ? (searchParams as RawQueryParams)
+      : new URLSearchParams(searchParams.toString()),
+  ).filter(([k]) => k.trim().toLowerCase() === "page");
+  const hasNonLowercasePageKey = originalRawKeys.some(([k]) => k !== "page");
+
   const normalizedSafePage =
     Number.isSafeInteger(safePage) && safePage >= 1 ? safePage : 1;
   const alreadyCanonical =
-    normalizedSafePage > 1
+    !hasNonLowercasePageKey &&
+    (normalizedSafePage > 1
       ? rawPageValues.length === 1 &&
         rawPageValues[0] === String(normalizedSafePage)
-      : false;
+      : false);
   if (alreadyCanonical) {
     return null;
   }
 
-  const params = new URLSearchParams(searchParams.toString());
   if (normalizedSafePage <= 1) {
-    params.delete("page");
+    normalizedParams.delete("page");
   } else {
-    params.set("page", String(normalizedSafePage));
+    normalizedParams.set("page", String(normalizedSafePage));
   }
-  const qs = params.toString();
+  const qs = normalizedParams.toString();
   return qs ? `${pathname}?${qs}` : pathname;
 }
 
@@ -975,7 +1169,7 @@ export function buildPatchedResultsUrl(
   const nextParams = new URLSearchParams(
     qIndex === -1 ? "" : baseUrl.slice(qIndex + 1),
   );
-  const rawParams = new URLSearchParams(searchParams.toString());
+  const rawParams = normalizeQueryParams(new URLSearchParams(searchParams.toString()));
 
   for (const item of remainingInvalid) {
     nextParams.delete(item.key);

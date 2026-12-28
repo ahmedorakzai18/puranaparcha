@@ -6,6 +6,7 @@ import {
   formatSemester,
   formatTeacher,
   getDepartmentBySlug,
+  getPaperFileAvailabilityText,
   getPaperPath,
   type SamplePaper,
 } from "@/lib/catalog";
@@ -17,6 +18,7 @@ type PaperRowProps = {
   showExamAndYear?: boolean;
   highlightQuery?: string;
   exactCodeMatch?: boolean;
+  broaderLabel?: string;
 };
 
 function HighlightedText({ text, query }: { text: string; query?: string }) {
@@ -48,10 +50,13 @@ export default function PaperRow({
   showExamAndYear = true,
   highlightQuery,
   exactCodeMatch = false,
+  broaderLabel,
 }: PaperRowProps) {
   const href = getPaperPath(paper);
   const departmentName =
     getDepartmentBySlug(paper.department)?.name ?? paper.department;
+  const isSample = paper.status === "Sample";
+  const fileAvailability = getPaperFileAvailabilityText(paper);
 
   const metaParts: string[] = [];
   if (showDepartment) metaParts.push(departmentName);
@@ -66,6 +71,14 @@ export default function PaperRow({
   if (paper.section) metaParts.push(`Section: ${formatSection(paper.section)}`);
   metaParts.push(`ID #${paper.id}`);
 
+  const availabilityParts: string[] = [fileAvailability];
+  if (isSample) {
+    availabilityParts.push("No source recorded");
+  }
+  if (paper.solutionsStatus) {
+    availabilityParts.push(paper.solutionsStatus);
+  }
+
   return (
     <li className="flex flex-col sm:flex-row sm:items-stretch">
       <Link
@@ -76,12 +89,23 @@ export default function PaperRow({
           <span className="text-sm font-medium text-ink break-words">
             <HighlightedText text={paper.title} query={highlightQuery} />
           </span>
-          <span className="rounded-full bg-highlight-soft px-2 py-0.5 text-[11px] font-semibold tracking-wide text-highlight-text">
-            SAMPLE
+          <span
+            className={
+              isSample
+                ? "rounded-full bg-highlight-soft px-2 py-0.5 text-[11px] font-semibold tracking-wide text-highlight-text"
+                : "rounded-full border border-rule-strong bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold tracking-wide text-ink"
+            }
+          >
+            {isSample ? "SAMPLE" : "PAST PAPER"}
           </span>
           {exactCodeMatch && (
             <span className="rounded-full border border-rule-strong bg-background px-2 py-0.5 text-[11px] font-medium text-ink">
               Exact match
+            </span>
+          )}
+          {broaderLabel && (
+            <span className="rounded-full border border-rule bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+              {broaderLabel}
             </span>
           )}
         </div>
@@ -89,7 +113,7 @@ export default function PaperRow({
           {metaParts.join(" · ")}
         </p>
         <p className="text-xs text-ink-secondary">
-          No file attached &middot; No source recorded &middot; No solutions
+          {availabilityParts.join(" · ")}
         </p>
       </Link>
 

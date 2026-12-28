@@ -17,9 +17,9 @@ export default function PapersLoadingSkeleton({
       aria-busy="true"
     >
       <div className="flex flex-col gap-2 border-b border-rule pb-4">
-        <h1 className="text-[clamp(1.625rem,3.2vw,2.25rem)] leading-tight font-semibold tracking-tight text-ink break-words">
+        <p className="text-[clamp(1.625rem,3.2vw,2.25rem)] leading-tight font-semibold tracking-tight text-ink break-words">
           {heading}
-        </h1>
+        </p>
         <div className="h-4 w-56 max-w-full animate-pulse rounded-control bg-surface-subtle" />
       </div>
 

@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import SaveButton from "@/components/save-button";
 import { track } from "@/lib/analytics";
+import { LIVE_URL, type PaperStatus } from "@/lib/catalog";
 
 type PaperActionsProps = {
   paperId: string;
   paperTitle: string;
+  paperStatus: PaperStatus;
   departmentSlug: string;
   course: string;
   examType: string;
@@ -18,6 +20,7 @@ type PaperActionsProps = {
 export default function PaperActions({
   paperId,
   paperTitle,
+  paperStatus,
   departmentSlug,
   course,
   examType,
@@ -35,25 +38,25 @@ export default function PaperActions({
       dept: departmentSlug,
       exam: examType,
       year,
-      status: "Sample",
+      status: paperStatus,
     });
     return () => {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
     };
-  }, [departmentSlug, examType, paperId, year]);
+  }, [departmentSlug, examType, paperId, paperStatus, year]);
 
   async function handleShare() {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
     }
-    const url = window.location.href;
+    const shareUrl = new URL(canonicalPath, LIVE_URL).toString();
     track("share_click", { paper_id: paperId });
 
     try {
       if (typeof navigator.share === "function") {
-        await navigator.share({ title: paperTitle, url });
+        await navigator.share({ title: paperTitle, url: shareUrl });
         return;
       }
     } catch {
@@ -61,8 +64,12 @@ export default function PaperActions({
     }
 
     try {
-      await navigator.clipboard.writeText(url);
-      setShareState("copied");
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+        setShareState("failed");
+      } else {
+        await navigator.clipboard.writeText(shareUrl);
+        setShareState("copied");
+      }
     } catch {
       setShareState("failed");
     }

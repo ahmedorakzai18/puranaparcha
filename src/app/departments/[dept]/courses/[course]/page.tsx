@@ -16,6 +16,8 @@ import {
 import { validateDeptCourseRelation } from "@/lib/paper-routes";
 import {
   buildCourseMetadataDescription,
+  buildCoursePageTitle,
+  buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -38,7 +40,7 @@ export async function generateMetadata({
   if (!relation) {
     const decision = getIndexingDecision({ routeType: "not-found" }, config);
     return {
-      title: `Not found | ${SITE_NAME}`,
+      title: `Not Found | ${SITE_NAME}`,
       robots: getRobotsMetadata(decision),
     };
   }
@@ -46,7 +48,7 @@ export async function generateMetadata({
   if (!found) {
     const decision = getIndexingDecision({ routeType: "not-found" }, config);
     return {
-      title: `Not found | ${SITE_NAME}`,
+      title: `Not Found | ${SITE_NAME}`,
       robots: getRobotsMetadata(decision),
     };
   }
@@ -62,14 +64,21 @@ export async function generateMetadata({
     },
     config,
   );
+  const title = buildCoursePageTitle(heading, relation.department.name);
+  const description = buildCourseMetadataDescription(
+    heading,
+    relation.department.name,
+    found.papers,
+  );
 
   return {
-    title: `${heading} — ${relation.department.name} | ${SITE_NAME}`,
-    description: buildCourseMetadataDescription(
-      heading,
-      relation.department.name,
-      found.papers,
-    ),
+    title,
+    description,
+    ...buildSocialMetadata({
+      title,
+      description,
+      canonicalUrl: decision.canonicalUrl,
+    }),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,
@@ -106,7 +115,7 @@ export default async function CoursePage({
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: "Home", path: "/" },
-    { name: "Papers", path: "/papers" },
+    { name: "Departments", path: "/papers" },
     {
       name: relation.department.name,
       path: getDepartmentPath(relation.department.slug),
@@ -117,7 +126,7 @@ export default async function CoursePage({
   return (
     <>
       <JsonLd data={breadcrumbJsonLd} />
-      <Suspense fallback={<PapersLoadingSkeleton heading={heading} />}>
+      <Suspense fallback={<PapersLoadingSkeleton heading={`${heading} Past Papers`} />}>
         <PapersBrowser
           pathFilters={{
             department: relation.department.slug,

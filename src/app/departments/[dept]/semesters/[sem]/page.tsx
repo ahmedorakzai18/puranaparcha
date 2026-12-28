@@ -19,6 +19,7 @@ import {
 } from "@/lib/paper-routes";
 import {
   buildSemesterMetadataDescription,
+  buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -45,7 +46,7 @@ export async function generateMetadata({
   if (!department || !semester) {
     const decision = getIndexingDecision({ routeType: "not-found" }, config);
     return {
-      title: `Semester not found | ${SITE_NAME}`,
+      title: `Semester Not Found | ${SITE_NAME}`,
       robots: getRobotsMetadata(decision),
     };
   }
@@ -64,14 +65,21 @@ export async function generateMetadata({
     },
     config,
   );
+  const title = `${department.name} ${semester.label} Past Papers | ${SITE_NAME}`;
+  const description = buildSemesterMetadataDescription(
+    department.name,
+    semester.label,
+    papers,
+  );
 
   return {
-    title: `${department.name} — ${semester.label} | ${SITE_NAME}`,
-    description: buildSemesterMetadataDescription(
-      department.name,
-      semester.label,
-      papers,
-    ),
+    title,
+    description,
+    ...buildSocialMetadata({
+      title,
+      description,
+      canonicalUrl: decision.canonicalUrl,
+    }),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,
@@ -100,7 +108,7 @@ export default async function DepartmentSemesterPage({
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: "Home", path: "/" },
-    { name: "Papers", path: "/papers" },
+    { name: "Departments", path: "/papers" },
     { name: department.name, path: getDepartmentPath(department.slug) },
     { name: semester.label, path: canonicalPath },
   ]);

@@ -6,10 +6,12 @@ import {
   SAMPLE_PAPERS,
   formatCourseHeading,
   formatSemester,
+  formatShortCountLabel,
   getAllCourses,
   getCoursePath,
   getDepartmentBySlug,
   getPaperPath,
+  getPaperStatusCounts,
   getVisiblePapers,
 } from "@/lib/catalog";
 import { useSavedPaperIds } from "@/lib/saved-papers";
@@ -58,6 +60,7 @@ export default function SavedList() {
   }
 
   const visiblePapers = getVisiblePapers(SAMPLE_PAPERS);
+  const archiveCounts = getPaperStatusCounts(visiblePapers);
   const savedPapers = savedIds
     .map((id) => visiblePapers.find((paper) => paper.id === id))
     .filter((paper) => paper !== undefined);
@@ -151,7 +154,7 @@ export default function SavedList() {
                 No saved papers on this device yet
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-ink-secondary">
-                Click Save on any sample listing to bookmark it here for quick
+                Click Save on any listing to bookmark it here for quick
                 re-opening &mdash; even offline. Saved items stay in this
                 browser&apos;s local storage only, no account required.
               </p>
@@ -182,10 +185,12 @@ export default function SavedList() {
                   id="saved-sample-subjects-heading"
                   className="text-base font-semibold text-ink"
                 >
-                  Popular sample subjects
+                  {archiveCounts.real > 0 && archiveCounts.sample === 0
+                    ? "Popular subjects"
+                    : "Popular sample subjects"}
                 </h2>
                 <span className="text-xs text-ink-muted">
-                  Start with one of the current preview subjects
+                  Start with one of the current subjects
                 </span>
               </div>
               <ul className="divide-y divide-rule border border-rule bg-surface">
@@ -193,6 +198,11 @@ export default function SavedList() {
                   const deptName =
                     getDepartmentBySlug(course.department)?.name ??
                     course.department;
+                  const coursePapers = visiblePapers.filter(
+                    (p) =>
+                      p.department === course.department &&
+                      p.courseSlug === course.courseSlug,
+                  );
                   return (
                     <li key={`${course.department}-${course.courseSlug}`}>
                       <Link
@@ -209,7 +219,7 @@ export default function SavedList() {
                         </div>
                         <span className="flex shrink-0 items-center gap-3 text-xs">
                           <span className="font-medium tabular-nums text-ink-secondary">
-                            {course.count} sample
+                            {formatShortCountLabel(coursePapers)}
                           </span>
                           <span
                             aria-hidden="true"
@@ -302,8 +312,14 @@ export default function SavedList() {
                       >
                         {paper.title}
                       </Link>
-                      <span className="rounded-full bg-highlight-soft px-2 py-0.5 text-[11px] font-semibold tracking-wide text-highlight-text">
-                        SAMPLE
+                      <span
+                        className={
+                          paper.status === "Sample"
+                            ? "rounded-full bg-highlight-soft px-2 py-0.5 text-[11px] font-semibold tracking-wide text-highlight-text"
+                            : "rounded-full border border-rule-strong bg-surface-subtle px-2 py-0.5 text-[11px] font-semibold tracking-wide text-ink"
+                        }
+                      >
+                        {paper.status === "Sample" ? "SAMPLE" : "PAST PAPER"}
                       </span>
                     </div>
                     <p className="text-xs text-ink-muted break-words">

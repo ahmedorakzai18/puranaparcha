@@ -3,10 +3,12 @@ import { Geist, Geist_Mono } from "next/font/google";
 import SiteHeader from "@/components/site-header";
 import SiteFooter from "@/components/site-footer";
 import ServiceWorkerRegister from "@/components/service-worker-register";
-import { LIVE_URL, SITE_NAME } from "@/lib/catalog";
+import { LIVE_URL } from "@/lib/catalog";
 import {
   SITE_ORIGIN,
   buildHomeMetadataDescription,
+  buildHomePageTitle,
+  buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -30,11 +32,18 @@ export const viewport: Viewport = {
 };
 
 const rootSeoConfig = getServerSeoConfig();
+const rootTitle = buildHomePageTitle();
+const rootDescription = buildHomeMetadataDescription(rootSeoConfig.papers);
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_ORIGIN || LIVE_URL),
-  title: SITE_NAME,
-  description: buildHomeMetadataDescription(rootSeoConfig.papers),
+  title: rootTitle,
+  description: rootDescription,
+  ...buildSocialMetadata({
+    title: rootTitle,
+    description: rootDescription,
+    canonicalUrl: null,
+  }),
   // Fail-closed safe default for any child route without explicit metadata.
   // Child pages set their own self-canonical URLs so none inherit "/".
   robots: getRobotsMetadata(

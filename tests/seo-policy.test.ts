@@ -143,6 +143,33 @@ const launchConfig: SeoPolicyConfig = {
   papers: mixedCatalog,
 };
 
+function makePaginatedFixtures(count: number, overrides: Partial<SamplePaper> = {}): SamplePaper[] {
+  return Array.from({ length: count }, (_, idx) =>
+    makeFixture({
+      id: String(3000 + idx),
+      department: overrides.department ?? "software-engineering",
+      course: overrides.course ?? "Data Structures",
+      courseSlug: overrides.courseSlug ?? "data-structures",
+      courseAliases: overrides.courseAliases ?? ["dsa", "ds"],
+      semester: overrides.semester ?? "Semester III",
+      examType: overrides.examType ?? "Midterm",
+      year: overrides.year ?? 2025,
+      status: overrides.status ?? "Real",
+      addedOrder: idx + 1,
+    }),
+  );
+}
+
+const paginatedLaunchConfig: SeoPolicyConfig = {
+  publicIndexingEnabled: "true",
+  papers: makePaginatedFixtures(25),
+};
+
+const paginatedDisabledConfig: SeoPolicyConfig = {
+  publicIndexingEnabled: "false",
+  papers: makePaginatedFixtures(25),
+};
+
 describe("SEO publication gate", () => {
   it("accepts only the exact string 'true' for owner permission", () => {
     const disabledValues: unknown[] = [
@@ -501,11 +528,20 @@ describe("Query variants and canonical URLs", () => {
       `${SITE_ORIGIN}/departments/software-engineering`,
     );
 
-    // page=2 retains own identity, excludes tracking
+    // page=2 on a 4-visible-paper fixture is out-of-range -> normalized to page 1 (omitted)
     assert.equal(
       getIndexingDecision(
         { ...base, queryParams: new URLSearchParams("page=2&utm_source=x") },
         launchConfig,
+      ).canonicalUrl,
+      `${SITE_ORIGIN}/departments/software-engineering`,
+    );
+
+    // Genuine page=2 on a 25-record fixture retains own identity, excludes tracking
+    assert.equal(
+      getIndexingDecision(
+        { ...base, queryParams: new URLSearchParams("page=2&utm_source=x") },
+        paginatedLaunchConfig,
       ).canonicalUrl,
       `${SITE_ORIGIN}/departments/software-engineering?page=2`,
     );
@@ -873,8 +909,8 @@ describe("Canonical vs alias indexing (Step 4A.1)", () => {
       assert.equal(decision.canonicalPath, tc.expected);
     }
 
-    // Alias with query params preserves normalized filter + page in canonical target
-    const aliasWithQuery = getIndexingDecision(
+    // Alias with out-of-range page=2 on 3-record fixture normalizes to page 1 (omitted)
+    const aliasWithOutOfRangePage = getIndexingDecision(
       {
         routeType: "course-exam",
         department: "se",
@@ -884,6 +920,25 @@ describe("Canonical vs alias indexing (Step 4A.1)", () => {
         queryParams: new URLSearchParams("year=2025&page=2&utm_source=wa"),
       },
       aliasLaunchConfig,
+    );
+    assert.equal(aliasWithOutOfRangePage.indexable, false);
+    assert.equal(aliasWithOutOfRangePage.reason, "non-canonical-alias");
+    assert.equal(
+      aliasWithOutOfRangePage.canonicalPath,
+      "/departments/software-engineering/courses/data-structures/midterm?year=2025",
+    );
+
+    // Alias with genuine page=2 on 25-record fixture preserves normalized filter + page=2
+    const aliasWithQuery = getIndexingDecision(
+      {
+        routeType: "course-exam",
+        department: "se",
+        course: "dsa",
+        exam: "Midterm",
+        rawExamSegment: "mid",
+        queryParams: new URLSearchParams("year=2025&page=2&utm_source=wa"),
+      },
+      paginatedLaunchConfig,
     );
     assert.equal(aliasWithQuery.indexable, false);
     assert.equal(aliasWithQuery.reason, "non-canonical-alias");
@@ -949,6 +1004,7 @@ describe("Canonical consistency across routes (Step 4A.1)", () => {
       { qs: "page=2", expected: "/papers?page=2" },
       { qs: "page=02", expected: "/papers?page=2" },
       { qs: "page=2&utm_source=wa", expected: "/papers?page=2" },
+      { qs: "page=999", expected: "/papers?page=2" },
       { qs: "sort=course", expected: "/papers" },
       { qs: "year=2025", expected: "/papers?year=2025" },
       { qs: "year=2025&page=1&utm_source=wa", expected: "/papers?year=2025" },
@@ -958,11 +1014,11 @@ describe("Canonical consistency across routes (Step 4A.1)", () => {
     for (const tc of cases) {
       const before = getIndexingDecision(
         { routeType: "papers", queryParams: new URLSearchParams(tc.qs) },
-        disabledLaunchConfig,
+        paginatedDisabledConfig,
       );
       const after = getIndexingDecision(
         { routeType: "papers", queryParams: new URLSearchParams(tc.qs) },
-        launchConfig,
+        paginatedLaunchConfig,
       );
       assert.equal(before.indexable, false);
       assert.equal(after.indexable, false);
@@ -1035,7 +1091,7 @@ describe("Canonical consistency across routes (Step 4A.1)", () => {
     ];
 
     for (const r of routes) {
-      for (const cfg of [disabledLaunchConfig, launchConfig]) {
+      for (const cfg of [paginatedDisabledConfig, paginatedLaunchConfig]) {
         const page2 = getIndexingDecision(
           { ...r.input, queryParams: new URLSearchParams("page=2&utm_source=x") },
           cfg,
@@ -1191,12 +1247,13 @@ describe("Status-aware metadata descriptions and counts (Step 4A.1)", () => {
     assert.match(realCopy.description, /Past paper listing #8001/);
 
     const sampleCopy = buildDetailMetadataCopy(sampleOnly[0], "Software Engineering");
-    assert.match(sampleCopy.title, /\(Sample #8101\)/);
-    assert.match(sampleCopy.description, /Sample placeholder listing #8101/);
+    assert.match(sampleCopy.title, /- Sample Listing \| Purana Parcha$/);
+    assert.match(sampleCopy.description, /Preview sample listing #8101/i);
+    assert.match(sampleCopy.description, /not published yet/i);
     assert.equal(/\bpdf\b|download/i.test(sampleCopy.description), false);
 
     const withdrawnCopy = buildDetailMetadataCopy(withdrawnOnly[0], "Software Engineering");
-    assert.match(withdrawnCopy.title, /Listing withdrawn/);
+    assert.match(withdrawnCopy.title, /Listing Withdrawn/i);
     assert.match(withdrawnCopy.description, /#8301/);
 
     // Detail pages (Real and Sample) remain noindex even in launch mode

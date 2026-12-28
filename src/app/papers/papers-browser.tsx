@@ -15,28 +15,35 @@ import {
   SAMPLE_PAPERS,
   STANDARD_SEMESTERS,
   UNIDENTIFIED_TEACHER,
-  countPapersForDepartment,
-  countPapersForDepartmentAndSemester,
+  formatAvailabilitySummary,
   formatCourseHeading,
+  formatSemester,
+  formatShortCountLabel,
   getCoursesForDepartmentAndSemester,
   getDepartmentBySlug,
+  getDepartmentExamPath,
   getDepartmentPath,
+  getPaperStatusCounts,
   getSemesterByValue,
   getSemesterPath,
   getVisiblePapers,
+  getYearRangeLabel,
   type ExamType,
   type SamplePaper,
 } from "@/lib/catalog";
 import {
-  filterPapers,
   getCascadingFilterOptions,
   type FilterSelection,
 } from "@/lib/filters";
 import {
+  applyResultsFilterAndSort,
   buildNormalizedPageUrl,
   buildPatchedResultsUrl,
   buildResultsUrl,
   getCrossDepartmentSubjectUrl,
+  getDepartmentCourseExamUrl,
+  getDepartmentCourseUrl,
+  normalizePagination,
   parseResultsRoute,
   toFilterSelection,
   validateSubjectParam,
@@ -61,60 +68,6 @@ type ChipItem = {
   removeLabel: string;
 };
 
-function applyStateFilter(
-  state: PaperRouteState,
-  papers: readonly SamplePaper[],
-): { matched: SamplePaper[]; scores: Map<string, number> } {
-  const baseMatched = filterPapers(toFilterSelection(state), papers);
-  const scores = new Map<string, number>();
-
-  if (!state.q) {
-    return { matched: baseMatched, scores };
-  }
-
-  const matched: SamplePaper[] = [];
-  for (const paper of baseMatched) {
-    const res = scorePaperForQuery(paper, state.q);
-    if (res.matched) {
-      scores.set(paper.id, res.score);
-      matched.push(paper);
-    }
-  }
-  return { matched, scores };
-}
-
-function sortPapers(
-  papers: SamplePaper[],
-  sort: SearchSort,
-  q: string,
-  scores: Map<string, number>,
-): SamplePaper[] {
-  const copy = [...papers];
-  copy.sort((a, b) => {
-    if (sort === "best" && q) {
-      const diff = (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0);
-      if (diff !== 0) return diff;
-    }
-
-    if (sort === "course") {
-      const byCourse = a.course.localeCompare(b.course);
-      if (byCourse !== 0) return byCourse;
-      if (b.year !== a.year) return b.year - a.year;
-      return a.examType.localeCompare(b.examType);
-    }
-
-    if (sort === "recent") {
-      return b.addedOrder - a.addedOrder;
-    }
-
-    if (b.year !== a.year) return b.year - a.year;
-    const byCourse = a.course.localeCompare(b.course);
-    if (byCourse !== 0) return byCourse;
-    return a.examType.localeCompare(b.examType);
-  });
-  return copy;
-}
-
 function countWithoutKey(
   state: PaperRouteState,
   key: keyof PaperRouteState,
@@ -124,7 +77,7 @@ function countWithoutKey(
     ...state,
     [key]: key === "q" ? "" : null,
   };
-  return applyStateFilter(next, papers).matched.length;
+  return applyResultsFilterAndSort(next, papers).matched.length;
 }
 
 function queryKeyToStateKey(
@@ -204,22 +157,16 @@ export default function PapersBrowser({
     [filterSelection, queryPool],
   );
 
-  const { matched, scores } = useMemo(() => {
-    if (hasInvalidFilters) {
-      return { matched: [] as SamplePaper[], scores: new Map<string, number>() };
-    }
-    return applyStateFilter(state, visiblePapers);
-  }, [hasInvalidFilters, state, visiblePapers]);
-
-  const sortedItems = useMemo(
-    () => sortPapers(matched, state.sort, state.q, scores),
-    [matched, state.sort, state.q, scores],
+  const { sorted: sortedItems } = useMemo(
+    () => applyResultsFilterAndSort(state, visiblePapers, invalidQueryFilters),
+    [state, visiblePapers, invalidQueryFilters],
   );
 
-  const total = sortedItems.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(Math.max(1, state.page), totalPages);
-  const startIndex = (safePage - 1) * pageSize;
+  const pagination = useMemo(
+    () => normalizePagination(sortedItems.length, state.page, pageSize),
+    [sortedItems.length, state.page, pageSize],
+  );
+  const { totalItems: total, totalPages, safePage, startIndex } = pagination;
   const pageItems = sortedItems.slice(startIndex, startIndex + pageSize);
 
   const normalizedPageUrl = useMemo(
@@ -385,7 +332,106 @@ export default function PapersBrowser({
     }
   }
 
-  // Heading, breadcrumbs, and destination-labelled back link derived from current state
+  // Status-aware heading, breadcrumbs, contextual intro, and discovery data
+  const resultCounts = useMemo(
+    () => getPaperStatusCounts(sortedItems),
+    [sortedItems],
+  );
+
+  const deptVisiblePapers = useMemo(
+    () =>
+      activeDepartment
+        ? visiblePapers.filter((p) => p.department === activeDepartment.slug)
+        : [],
+    [activeDepartment, visiblePapers],
+  );
+
+  const deptSubjects = useMemo(() => {
+    if (!activeDepartment) return [];
+    const bySlug = new Map<
+      string,
+      { slug: string; course: string; courseCode: string | null; count: number }
+    >();
+    for (const p of deptVisiblePapers) {
+      const existing = bySlug.get(p.courseSlug);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        bySlug.set(p.courseSlug, {
+          slug: p.courseSlug,
+          course: p.course,
+          courseCode: p.courseCode,
+          count: 1,
+        });
+      }
+    }
+    return Array.from(bySlug.values()).sort((a, b) =>
+      a.course.localeCompare(b.course),
+    );
+  }, [activeDepartment, deptVisiblePapers]);
+
+  const deptActiveSemesters = useMemo(() => {
+    if (!activeDepartment) return [];
+    return STANDARD_SEMESTERS.map((sem) => ({
+      ...sem,
+      papers: deptVisiblePapers.filter(
+        (p) => formatSemester(p.semester) === sem.label,
+      ),
+    })).filter((sem) => sem.papers.length > 0);
+  }, [activeDepartment, deptVisiblePapers]);
+
+  const deptExamCounts = useMemo(() => {
+    if (!activeDepartment) return { midterm: 0, final: 0 };
+    return {
+      midterm: deptVisiblePapers.filter((p) => p.examType === "Midterm").length,
+      final: deptVisiblePapers.filter((p) => p.examType === "Final").length,
+    };
+  }, [activeDepartment, deptVisiblePapers]);
+
+  const courseDeptPapers = useMemo(
+    () =>
+      activeDepartment && activeSubject
+        ? visiblePapers.filter(
+            (p) =>
+              p.department === activeDepartment.slug &&
+              p.courseSlug === activeSubject.slug,
+          )
+        : [],
+    [activeDepartment, activeSubject, visiblePapers],
+  );
+
+  const courseOtherOfferings = useMemo(() => {
+    if (!activeDepartment || !activeSubject) return [];
+    return Array.from(
+      new Set(
+        activeSubject.offerings
+          .map((o) => o.department)
+          .filter((slug) => slug !== activeDepartment.slug),
+      ),
+    )
+      .map((slug) => getDepartmentBySlug(slug))
+      .filter((dept): dept is NonNullable<typeof dept> => dept !== undefined);
+  }, [activeDepartment, activeSubject]);
+
+  const courseExamCounts = useMemo(
+    () => ({
+      midterm: courseDeptPapers.filter((p) => p.examType === "Midterm").length,
+      final: courseDeptPapers.filter((p) => p.examType === "Final").length,
+    }),
+    [courseDeptPapers],
+  );
+
+  const courseSemesters = useMemo(() => {
+    if (!activeDepartment || !activeSubject) return [];
+    return Array.from(
+      new Set(
+        activeSubject.offerings
+          .filter((o) => o.department === activeDepartment.slug)
+          .map((o) => o.semester),
+      ),
+    );
+  }, [activeDepartment, activeSubject]);
+
   const breadcrumbs: BreadcrumbItem[] = [{ label: "Home", href: "/" }];
   let backLabel = "Back to Home";
   let backHref = "/";
@@ -393,34 +439,53 @@ export default function PapersBrowser({
   let contextText = "Filter by department, semester, subject, exam, or year.";
 
   if (activeDepartment) {
-    breadcrumbs.push({ label: "Papers", href: "/papers" });
-    backLabel = "Back to Papers";
+    breadcrumbs.push({ label: "Departments", href: "/papers" });
+    backLabel = "Back to Departments";
     backHref = "/papers";
 
     const deptUrl = getDepartmentPath(activeDepartment.slug);
 
     if (activeSubject && state.exam) {
+      const courseHeading = formatCourseHeading({
+        courseCode: activeSubject.courseCode,
+        course: activeSubject.name,
+      });
       breadcrumbs.push({ label: activeDepartment.name, href: deptUrl });
       const courseUrl = buildResultsUrl(
         { department: activeDepartment.slug, subject: activeSubject.slug },
         visiblePapers,
       );
-      breadcrumbs.push({ label: activeSubject.name, href: courseUrl });
+      breadcrumbs.push({ label: courseHeading, href: courseUrl });
       breadcrumbs.push({ label: state.exam });
       backLabel = `Back to ${activeSubject.name}`;
       backHref = courseUrl;
-      heading = `${formatCourseHeading({ courseCode: activeSubject.courseCode, course: activeSubject.name })} — ${state.exam}`;
-      contextText = `${activeDepartment.name}${state.year ? ` · ${state.year}` : ""}`;
+      heading = `${courseHeading} ${state.exam} Past Papers`;
+      const yearsLabel =
+        sortedItems.length > 0 ? getYearRangeLabel(sortedItems) : null;
+      contextText = yearsLabel
+        ? `${activeDepartment.name} · ${formatAvailabilitySummary(resultCounts)} · Years: ${yearsLabel}.`
+        : `No ${state.exam.toLowerCase()} listings recorded yet for ${activeSubject.name} in ${activeDepartment.name}.`;
     } else if (activeSubject) {
-      breadcrumbs.push({ label: activeDepartment.name, href: deptUrl });
-      breadcrumbs.push({ label: activeSubject.name });
-      backLabel = `Back to ${activeDepartment.name}`;
-      backHref = deptUrl;
-      heading = formatCourseHeading({
+      const courseHeading = formatCourseHeading({
         courseCode: activeSubject.courseCode,
         course: activeSubject.name,
       });
-      contextText = activeDepartment.name;
+      breadcrumbs.push({ label: activeDepartment.name, href: deptUrl });
+      breadcrumbs.push({ label: courseHeading });
+      backLabel = `Back to ${activeDepartment.name}`;
+      backHref = deptUrl;
+      heading = `${courseHeading} Past Papers`;
+      const yearsLabel =
+        courseDeptPapers.length > 0
+          ? getYearRangeLabel(courseDeptPapers)
+          : null;
+      const semPart =
+        courseSemesters.length > 0 ? ` · ${courseSemesters.join(", ")}` : "";
+      const codePart = activeSubject.courseCode
+        ? ` · Code: ${activeSubject.courseCode}`
+        : "";
+      const yearPart = yearsLabel ? ` · ${yearsLabel}` : "";
+      contextText = `${activeDepartment.name}${semPart}${codePart}${yearPart} · ${formatAvailabilitySummary(courseDeptPapers)}.`;
     } else if (state.exam && state.year !== null) {
       breadcrumbs.push({ label: activeDepartment.name, href: deptUrl });
       const examUrl = buildResultsUrl(
@@ -431,39 +496,51 @@ export default function PapersBrowser({
       breadcrumbs.push({ label: String(state.year) });
       backLabel = `Back to ${state.exam}`;
       backHref = examUrl;
-      heading = `${activeDepartment.name} — ${state.exam} ${state.year}`;
-      contextText = `${state.exam} listings for ${state.year}`;
+      heading = `${activeDepartment.name} ${state.exam} ${state.year}`;
+      contextText = `${state.exam} listings for ${state.year} in ${activeDepartment.name}.`;
     } else if (state.exam) {
       breadcrumbs.push({ label: activeDepartment.name, href: deptUrl });
       breadcrumbs.push({ label: state.exam });
       backLabel = `Back to ${activeDepartment.name}`;
       backHref = deptUrl;
-      heading = `${activeDepartment.name} — ${state.exam}`;
-      contextText = `${state.exam} listings in ${activeDepartment.name}`;
+      heading = `${activeDepartment.name} ${state.exam} Past Papers`;
+      contextText =
+        sortedItems.length > 0
+          ? `${formatAvailabilitySummary(resultCounts)} for ${state.exam} exams in ${activeDepartment.name}.`
+          : `No ${state.exam.toLowerCase()} past papers have been published for ${activeDepartment.name} yet.`;
     } else if (activeSemesterDef) {
       breadcrumbs.push({ label: activeDepartment.name, href: deptUrl });
       breadcrumbs.push({ label: activeSemesterDef.label });
       backLabel = `Back to ${activeDepartment.name}`;
       backHref = deptUrl;
       heading = `${activeDepartment.name} — ${activeSemesterDef.label}`;
-      contextText = `${activeSemesterDef.label} listings in ${activeDepartment.name}`;
+      contextText =
+        sortedItems.length > 0
+          ? `${formatAvailabilitySummary(resultCounts)} in ${activeSemesterDef.label}, ${activeDepartment.name}.`
+          : `No past papers have been published for ${activeDepartment.name}, ${activeSemesterDef.label} yet.`;
     } else {
       breadcrumbs.push({ label: activeDepartment.name });
-      heading = activeDepartment.name;
-      contextText =
-        countPapersForDepartment(activeDepartment.slug) > 0
-          ? "Choose a semester or filter listings below."
-          : "No papers recorded yet for this department.";
+      heading = `${activeDepartment.name} Past Papers`;
+      if (deptVisiblePapers.length > 0) {
+        const examParts: string[] = [];
+        if (deptExamCounts.midterm > 0) examParts.push("Midterm");
+        if (deptExamCounts.final > 0) examParts.push("Final");
+        const semNames = deptActiveSemesters.map((s) => s.label).join(", ");
+        contextText = `${formatAvailabilitySummary(deptVisiblePapers)} across ${deptSubjects.length} ${deptSubjects.length === 1 ? "subject" : "subjects"}${semNames ? ` (${semNames})` : ""}${examParts.length > 0 ? ` · ${examParts.join(" and ")}` : ""}.`;
+      } else {
+        contextText =
+          "No past papers have been published for this department yet. You can request a paper or contribute one.";
+      }
     }
   } else if (activeSubject) {
     breadcrumbs.push({ label: "Papers", href: "/papers" });
     breadcrumbs.push({ label: activeSubject.name });
     backLabel = "Back to Papers";
     backHref = "/papers";
-    heading = `${formatCourseHeading({ courseCode: activeSubject.courseCode, course: activeSubject.name })} papers`;
+    heading = `${formatCourseHeading({ courseCode: activeSubject.courseCode, course: activeSubject.name })} Past Papers`;
     contextText = state.exam
-      ? `Across all departments · ${state.exam}`
-      : "Across all departments";
+      ? `Across all departments · ${state.exam} · ${formatAvailabilitySummary(resultCounts)}`
+      : `Across all departments · ${formatAvailabilitySummary(resultCounts)}`;
   } else {
     breadcrumbs.push({ label: "Papers" });
     if (hasAnyFilter) {
@@ -477,9 +554,9 @@ export default function PapersBrowser({
   }
 
   const countText =
-    total === 1
-      ? "1 sample listing matches"
-      : `${total} sample listings match`;
+    total === 0
+      ? "0 matching listings"
+      : `${formatAvailabilitySummary(resultCounts)} match`;
 
   const requestParams = new URLSearchParams();
   if (activeDepartment) requestParams.set("dept", activeDepartment.slug);
@@ -541,7 +618,68 @@ export default function PapersBrowser({
           {countText}
         </p>
         {activeDepartment && activeSubject && (
-          <p className="text-xs text-ink-muted">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs">
+            {state.exam && (
+              <Link
+                href={getDepartmentCourseUrl(
+                  activeDepartment.slug,
+                  activeSubject.slug,
+                )}
+                className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
+              >
+                All {activeSubject.name} papers
+              </Link>
+            )}
+            {state.exam !== "Midterm" && courseExamCounts.midterm > 0 && (
+              <Link
+                href={getDepartmentCourseExamUrl(
+                  activeDepartment.slug,
+                  activeSubject.slug,
+                  "Midterm",
+                )}
+                className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
+              >
+                Midterm ({courseExamCounts.midterm})
+              </Link>
+            )}
+            {state.exam !== "Final" && courseExamCounts.final > 0 && (
+              <Link
+                href={getDepartmentCourseExamUrl(
+                  activeDepartment.slug,
+                  activeSubject.slug,
+                  "Final",
+                )}
+                className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
+              >
+                Final ({courseExamCounts.final})
+              </Link>
+            )}
+            {courseSemesters.map((semLabel) => {
+              const semDef = getSemesterByValue(semLabel);
+              if (!semDef) return null;
+              return (
+                <Link
+                  key={semDef.slug}
+                  href={getSemesterPath(activeDepartment.slug, semDef.slug)}
+                  className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
+                >
+                  {semDef.label}
+                </Link>
+              );
+            })}
+            {isMultiOfferingSubject &&
+              courseOtherOfferings.map((otherDept) => (
+                <Link
+                  key={otherDept.slug}
+                  href={getDepartmentCourseUrl(
+                    otherDept.slug,
+                    activeSubject.slug,
+                  )}
+                  className="font-medium text-highlight-text underline decoration-rule-strong underline-offset-2 transition-colors hover:decoration-ink"
+                >
+                  Also in {otherDept.name}
+                </Link>
+              ))}
             <Link
               href={getCrossDepartmentSubjectUrl(
                 activeSubject.slug,
@@ -549,10 +687,10 @@ export default function PapersBrowser({
               )}
               className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
             >
-              View all {activeSubject.name} papers
+              View all {activeSubject.name}
               {isMultiOfferingSubject ? " (all departments)" : ""}
             </Link>
-          </p>
+          </div>
         )}
       </header>
 
@@ -909,8 +1047,10 @@ export default function PapersBrowser({
           </h2>
           <ul aria-label="Departments" className={GUIDED_LIST_CLASS}>
             {DEPARTMENTS.map((department) => {
-              const count = countPapersForDepartment(department.slug);
-              const hasSamples = count > 0;
+              const deptPapers = visiblePapers.filter(
+                (p) => p.department === department.slug,
+              );
+              const hasListings = deptPapers.length > 0;
               return (
                 <li key={department.slug} className="min-w-0">
                   <Link
@@ -923,12 +1063,12 @@ export default function PapersBrowser({
                     <span className="flex shrink-0 items-center gap-3 text-xs">
                       <span
                         className={
-                          hasSamples
+                          hasListings
                             ? "font-medium tabular-nums text-highlight-text"
                             : "tabular-nums text-ink-muted"
                         }
                       >
-                        {hasSamples ? `${count} sample` : "0 papers"}
+                        {formatShortCountLabel(deptPapers)}
                       </span>
                       <span
                         aria-hidden="true"
@@ -945,48 +1085,76 @@ export default function PapersBrowser({
         </section>
       )}
 
-      {/* Quick semester links on /departments/[dept] */}
-      {showSemesterLinksNow && activeDepartment && (
+      {/* Department discovery links (only catalog-supported collections, no large empty grid) */}
+      {showSemesterLinksNow && activeDepartment && deptVisiblePapers.length > 0 && (
         <section
           aria-labelledby={`${baseId}-semesters-heading`}
-          className="flex flex-col gap-2.5"
+          className="flex flex-col gap-3"
         >
-          <h2
-            id={`${baseId}-semesters-heading`}
-            className="text-sm font-semibold text-ink sm:text-base"
-          >
-            Semesters
-          </h2>
-          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {STANDARD_SEMESTERS.map((sem) => {
-              const count = countPapersForDepartmentAndSemester(
-                activeDepartment.slug,
-                sem.label,
-              );
-              const hasSamples = count > 0;
-              return (
-                <li key={sem.slug} className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id={`${baseId}-semesters-heading`}
+              className="text-sm font-semibold text-ink sm:text-base"
+            >
+              Explore {activeDepartment.name}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {deptExamCounts.midterm > 0 && (
+                <Link
+                  href={getDepartmentExamPath(activeDepartment.slug, "Midterm")}
+                  className="inline-flex min-h-9 items-center rounded-control border border-rule-strong bg-surface px-3 font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
+                >
+                  Midterm ({deptExamCounts.midterm})
+                </Link>
+              )}
+              {deptExamCounts.final > 0 && (
+                <Link
+                  href={getDepartmentExamPath(activeDepartment.slug, "Final")}
+                  className="inline-flex min-h-9 items-center rounded-control border border-rule-strong bg-surface px-3 font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
+                >
+                  Final ({deptExamCounts.final})
+                </Link>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {deptActiveSemesters.map((sem) => (
+              <Link
+                key={sem.slug}
+                href={getSemesterPath(activeDepartment.slug, sem.slug)}
+                className="inline-flex min-h-9 items-center gap-2 rounded-control border border-rule bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-rule-strong hover:bg-surface-subtle"
+              >
+                <span>{sem.label}</span>
+                <span className="tabular-nums text-highlight-text">
+                  ({sem.papers.length})
+                </span>
+              </Link>
+            ))}
+          </div>
+
+          {deptSubjects.length > 0 && (
+            <ul className="flex flex-wrap gap-2">
+              {deptSubjects.map((subj) => (
+                <li key={subj.slug}>
                   <Link
-                    href={getSemesterPath(activeDepartment.slug, sem.slug)}
-                    className="flex min-h-11 items-center justify-between gap-2 rounded-control border border-rule bg-surface px-3 py-2 text-xs transition-colors hover:border-rule-strong hover:bg-surface-subtle"
+                    href={getDepartmentCourseUrl(
+                      activeDepartment.slug,
+                      subj.slug,
+                    )}
+                    className="inline-flex min-h-9 items-center gap-2 rounded-control border border-rule bg-surface px-3 py-1.5 text-xs text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink"
                   >
                     <span className="font-medium text-ink">
-                      {sem.shortLabel}
+                      {formatCourseHeading(subj)}
                     </span>
-                    <span
-                      className={
-                        hasSamples
-                          ? "font-medium tabular-nums text-highlight-text"
-                          : "tabular-nums text-ink-muted"
-                      }
-                    >
-                      {count}
+                    <span className="tabular-nums text-ink-muted">
+                      ({subj.count})
                     </span>
                   </Link>
                 </li>
-              );
-            })}
-          </ul>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 
@@ -1035,12 +1203,16 @@ export default function PapersBrowser({
               <h2 className="text-base font-semibold text-ink">
                 {hasInvalidFilters
                   ? "Filter needs attention"
-                  : "No papers match these filters"}
+                  : activeDepartment && deptVisiblePapers.length === 0
+                    ? "No papers available yet"
+                    : "No papers match these filters"}
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-ink-secondary">
                 {hasInvalidFilters
                   ? "One or more filter values in the URL are invalid or contradictory. Remove the flagged filter or clear all filters to browse matching papers. We never substitute unrelated papers."
-                  : "No sample or verified listings match your current selection. We never substitute unrelated papers."}
+                  : activeDepartment && deptVisiblePapers.length === 0
+                    ? "No past papers have been published for this department yet. You can request a paper or contribute one."
+                    : "No listings match your current selection. We never substitute unrelated papers."}
               </p>
             </div>
 
@@ -1120,7 +1292,13 @@ export default function PapersBrowser({
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="text-sm font-semibold text-ink sm:text-base">
-                {showDeptDirectoryNow ? "All sample listings" : "Listings"}
+                {showDeptDirectoryNow
+                  ? resultCounts.real > 0 && resultCounts.sample === 0
+                    ? "All past papers"
+                    : resultCounts.sample > 0 && resultCounts.real === 0
+                      ? "All sample listings"
+                      : "All listings"
+                  : "Listings"}
               </h2>
               {totalPages > 1 && (
                 <p className="text-xs tabular-nums text-ink-muted">

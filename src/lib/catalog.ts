@@ -13,6 +13,233 @@ export function getVisiblePapers(
   return papers.filter((paper) => !isWithdrawnPaper(paper));
 }
 
+export type PaperStatusCounts = {
+  real: number;
+  sample: number;
+  visible: number;
+  withdrawn: number;
+};
+
+/**
+ * Counts papers strictly by explicit status. Withdrawn and unrecognized
+ * statuses are never included in `real`, `sample`, or `visible`.
+ */
+export function getPaperStatusCounts(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): PaperStatusCounts {
+  let real = 0;
+  let sample = 0;
+  let withdrawn = 0;
+  for (const paper of papers) {
+    if (paper.status === "Real") {
+      real += 1;
+    } else if (paper.status === "Sample") {
+      sample += 1;
+    } else if (paper.status === "Withdrawn") {
+      withdrawn += 1;
+    }
+  }
+  return { real, sample, visible: real + sample, withdrawn };
+}
+
+function pluralizeCount(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+/**
+ * Formats an honest status-aware availability phrase for visible UI copy.
+ * Examples:
+ * - sample only: "12 sample listings" / "1 sample listing"
+ * - real only: "12 past papers" / "1 past paper"
+ * - mixed: "8 past papers and 4 sample listings"
+ * - empty: "No papers available yet"
+ */
+export function formatAvailabilitySummary(
+  papersOrCounts: readonly SamplePaper[] | PaperStatusCounts,
+  options?: { qualifier?: string; emptyText?: string; listingNoun?: boolean },
+): string {
+  const counts = Array.isArray(papersOrCounts)
+    ? getPaperStatusCounts(papersOrCounts)
+    : (papersOrCounts as PaperStatusCounts);
+  const q = options?.qualifier ? `${options.qualifier} ` : "";
+  const realSingular = options?.listingNoun
+    ? `${q}past paper listing`
+    : `${q}past paper`;
+  const realPlural = options?.listingNoun
+    ? `${q}past paper listings`
+    : `${q}past papers`;
+  const sampleSingular = `${q}sample listing`;
+  const samplePlural = `${q}sample listings`;
+
+  const parts: string[] = [];
+  if (counts.real > 0) {
+    parts.push(pluralizeCount(counts.real, realSingular, realPlural));
+  }
+  if (counts.sample > 0) {
+    parts.push(pluralizeCount(counts.sample, sampleSingular, samplePlural));
+  }
+  if (parts.length === 0) {
+    return options?.emptyText ?? "No papers available yet";
+  }
+  return parts.join(" and ");
+}
+
+/** Compact count badge label for department cards, rows, and autocomplete. */
+export function formatShortCountLabel(
+  papersOrCounts: readonly SamplePaper[] | PaperStatusCounts,
+): string {
+  const counts = Array.isArray(papersOrCounts)
+    ? getPaperStatusCounts(papersOrCounts)
+    : (papersOrCounts as PaperStatusCounts);
+  if (counts.visible === 0) {
+    return "0 papers";
+  }
+  if (counts.real > 0 && counts.sample === 0) {
+    return pluralizeCount(counts.real, "paper", "papers");
+  }
+  if (counts.sample > 0 && counts.real === 0) {
+    return `${counts.sample} sample`;
+  }
+  return `${counts.real} ${counts.real === 1 ? "paper" : "papers"}, ${counts.sample} sample`;
+}
+
+/**
+ * Reports file availability honestly without assuming Real papers have a file
+ * attached or implying downloads from status alone.
+ */
+export function hasAttachedFile(paper: SamplePaper): boolean {
+  const status = paper.fileStatus.trim().toLowerCase();
+  if (!status) return false;
+  return !(
+    status.includes("no file") ||
+    status.includes("not attached") ||
+    status.includes("not published") ||
+    status.includes("unavailable") ||
+    status.includes("pending") ||
+    status.includes("sample")
+  );
+}
+
+export function getPaperFileAvailabilityText(paper: SamplePaper): string {
+  if (isWithdrawnPaper(paper)) {
+    return "Unavailable (withdrawn)";
+  }
+  if (hasAttachedFile(paper)) {
+    return paper.fileStatus;
+  }
+  return paper.status === "Real"
+    ? "No file attached yet"
+    : "No file attached yet (sample listing)";
+}
+
+export type RelatedPaperGroup = "same-subject-exam" | "same-subject" | "other-department" | "same-semester";
+
+export type RelatedPaperItem = {
+  paper: SamplePaper;
+  reason: RelatedPaperGroup;
+  isBroader: boolean;
+};
+
+/**
+ * Deterministic related-paper ranking for paper detail pages:
+ * 1. Same dept + subject + exam, different year
+ * 2. Same dept + subject, different exam
+ * 3. Same subject in another department (matched by courseCode or courseSlug)
+ * 4. Same dept + semester, different subject (marked isBroader: true)
+ *
+ * Excludes current paper, withdrawn papers, and duplicates. Within each tier,
+ * prefers Real over Sample, then newest year, then deterministic course/ID order.
+ */
+export function getRelatedPapers(
+  currentPaper: SamplePaper,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+  limit = 4,
+): RelatedPaperItem[] {
+  if (limit <= 0) return [];
+  const visible = getVisiblePapers(papers);
+  const seenIds = new Set<string>([currentPaper.id]);
+
+  const sameSubject = (candidate: SamplePaper): boolean => {
+    if (
+      currentPaper.normalizedCourseCode &&
+      candidate.normalizedCourseCode &&
+      currentPaper.normalizedCourseCode === candidate.normalizedCourseCode
+    ) {
+      return true;
+    }
+    return candidate.courseSlug === currentPaper.courseSlug;
+  };
+
+  const sortTier = (items: SamplePaper[]): SamplePaper[] => {
+    return [...items].sort((a, b) => {
+      const aReal = a.status === "Real" ? 0 : 1;
+      const bReal = b.status === "Real" ? 0 : 1;
+      if (aReal !== bReal) return aReal - bReal;
+      if (b.year !== a.year) return b.year - a.year;
+      const byCourse = a.course.localeCompare(b.course);
+      if (byCourse !== 0) return byCourse;
+      if (a.examType !== b.examType) return a.examType.localeCompare(b.examType);
+      return a.id.localeCompare(b.id);
+    });
+  };
+
+  const tier1: SamplePaper[] = [];
+  const tier2: SamplePaper[] = [];
+  const tier3: SamplePaper[] = [];
+  const tier4: SamplePaper[] = [];
+
+  const currentSemester = formatSemester(currentPaper.semester);
+  const hasRecordedSemester = Boolean(
+    currentPaper.semester && currentPaper.semester.trim(),
+  );
+
+  for (const candidate of visible) {
+    if (seenIds.has(candidate.id)) continue;
+    const isSameDept = candidate.department === currentPaper.department;
+    const isSameSubj = sameSubject(candidate);
+
+    if (isSameDept && isSameSubj && candidate.examType === currentPaper.examType && candidate.year !== currentPaper.year) {
+      tier1.push(candidate);
+    } else if (isSameDept && isSameSubj && candidate.examType !== currentPaper.examType) {
+      tier2.push(candidate);
+    } else if (!isSameDept && isSameSubj) {
+      tier3.push(candidate);
+    } else if (
+      isSameDept &&
+      !isSameSubj &&
+      hasRecordedSemester &&
+      formatSemester(candidate.semester) === currentSemester
+    ) {
+      tier4.push(candidate);
+    }
+  }
+
+  const orderedTiers: Array<{
+    reason: RelatedPaperGroup;
+    isBroader: boolean;
+    items: SamplePaper[];
+  }> = [
+    { reason: "same-subject-exam", isBroader: false, items: sortTier(tier1) },
+    { reason: "same-subject", isBroader: false, items: sortTier(tier2) },
+    { reason: "other-department", isBroader: false, items: sortTier(tier3) },
+    { reason: "same-semester", isBroader: true, items: sortTier(tier4) },
+  ];
+
+  const results: RelatedPaperItem[] = [];
+  for (const tier of orderedTiers) {
+    for (const item of tier.items) {
+      if (results.length >= limit) {
+        return results;
+      }
+      if (seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      results.push({ paper: item, reason: tier.reason, isBroader: tier.isBroader });
+    }
+  }
+
+  return results;
+}
+
 export const UNIDENTIFIED_TEACHER = "Unidentified";
 
 /**

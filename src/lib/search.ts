@@ -4,9 +4,9 @@ import {
   PAPER_STATUSES,
   SAMPLE_PAPERS,
   STANDARD_SEMESTERS,
-  countPapersForDepartment,
   editDistance,
   formatSemester,
+  formatShortCountLabel,
   getAllCourses,
   getAllRecordedSections,
   getAllRecordedTeachers,
@@ -17,6 +17,7 @@ import {
   getDepartmentBySlug,
   getDepartmentPath,
   getPaperPath,
+  getPaperStatusCounts,
   getSemesterByValue,
   getVisiblePapers,
   normalizeCourseCode,
@@ -120,15 +121,22 @@ function parseListParam(
   params: URLSearchParams | Record<string, string | string[] | undefined>,
   key: string,
 ): string[] {
-  let rawValues: string[] = [];
+  const target = key.toLowerCase();
+  const rawValues: string[] = [];
   if (params instanceof URLSearchParams) {
-    rawValues = params.getAll(key);
+    for (const [k, v] of params.entries()) {
+      if (k.trim().toLowerCase() === target) {
+        rawValues.push(v);
+      }
+    }
   } else {
-    const value = params[key];
-    if (typeof value === "string") {
-      rawValues = [value];
-    } else if (Array.isArray(value)) {
-      rawValues = value;
+    for (const [k, value] of Object.entries(params)) {
+      if (k.trim().toLowerCase() !== target) continue;
+      if (typeof value === "string") {
+        rawValues.push(value);
+      } else if (Array.isArray(value)) {
+        rawValues.push(...value);
+      }
     }
   }
 
@@ -150,12 +158,18 @@ function getSingleParam(
   params: URLSearchParams | Record<string, string | string[] | undefined>,
   key: string,
 ): string {
+  const target = key.toLowerCase();
   if (params instanceof URLSearchParams) {
-    return params.get(key) ?? "";
+    for (const [k, v] of params.entries()) {
+      if (k.trim().toLowerCase() === target) return v;
+    }
+    return "";
   }
-  const value = params[key];
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value[0] ?? "";
+  for (const [k, value] of Object.entries(params)) {
+    if (k.trim().toLowerCase() !== target) continue;
+    if (typeof value === "string") return value;
+    if (Array.isArray(value)) return value[0] ?? "";
+  }
   return "";
 }
 
@@ -901,8 +915,8 @@ export function getAutocompleteSuggestions(
   const maxPapers = options?.maxPapers ?? 6;
   const visiblePapers = getVisiblePapers(options?.papers ?? SAMPLE_PAPERS);
   const allCourses = getAllCourses(visiblePapers);
-  const countDept = (slug: string) =>
-    visiblePapers.filter((p) => p.department === slug).length;
+  const papersForDept = (slug: string) =>
+    visiblePapers.filter((p) => p.department === slug);
   const trimmed = rawQuery.trim();
 
   if (!trimmed) {
@@ -912,12 +926,11 @@ export function getAutocompleteSuggestions(
         (item) => item.name.toLowerCase() === name.toLowerCase(),
       );
       if (dept) {
-        const count =
-          options?.papers ? countDept(dept.slug) : countPapersForDepartment(dept.slug);
+        const deptPapers = papersForDept(dept.slug);
         quickItems.push({
           id: `${idPrefix}-quick-dept-${dept.slug}`,
           label: dept.name,
-          meta: count > 0 ? `${count} sample` : "0 papers",
+          meta: formatShortCountLabel(deptPapers),
           badge: "Department",
           href: getDepartmentPath(dept.slug),
           searchQuery: dept.name,
@@ -928,10 +941,15 @@ export function getAutocompleteSuggestions(
         (item) => item.course.toLowerCase() === name.toLowerCase(),
       );
       if (course) {
+        const coursePapers = visiblePapers.filter(
+          (p) =>
+            p.department === course.department &&
+            p.courseSlug === course.courseSlug,
+        );
         quickItems.push({
           id: `${idPrefix}-quick-course-${course.courseSlug}`,
           label: course.course,
-          meta: `${course.count} sample`,
+          meta: formatShortCountLabel(coursePapers),
           badge: "Course",
           href: getCoursePath(course.department, course.courseSlug),
           searchQuery: course.course,
@@ -962,12 +980,11 @@ export function getAutocompleteSuggestions(
         (compact.length >= 3 && compactText(text).includes(compact))
       );
     }).map((department) => {
-      const count =
-        options?.papers ? countDept(department.slug) : countPapersForDepartment(department.slug);
+      const deptPapers = papersForDept(department.slug);
       return {
         id: `${idPrefix}-dept-${department.slug}`,
         label: department.name,
-        meta: count > 0 ? `${count} sample` : "0 papers",
+        meta: formatShortCountLabel(deptPapers),
         badge: "Department",
         href: getDepartmentPath(department.slug),
         searchQuery: department.name,
@@ -983,13 +1000,13 @@ export function getAutocompleteSuggestions(
         (compact.length >= 2 && compactText(text).includes(compact))
       );
     }).map((sem) => {
-      const count = visiblePapers.filter(
+      const semPapers = visiblePapers.filter(
         (paper) => formatSemester(paper.semester) === sem.label,
-      ).length;
+      );
       return {
         id: `${idPrefix}-sem-${sem.slug}`,
         label: sem.label,
-        meta: count > 0 ? `${count} sample` : "0 papers",
+        meta: formatShortCountLabel(semPapers),
         badge: "Semester",
         href: `/search?semester=${encodeURIComponent(sem.label)}`,
         searchQuery: sem.label,
@@ -1000,11 +1017,11 @@ export function getAutocompleteSuggestions(
       const examLower = exam.toLowerCase();
       return examLower.includes(lower) || (lower === "mid" && exam === "Midterm");
     }).map((exam) => {
-      const count = visiblePapers.filter((p) => p.examType === exam).length;
+      const examPapers = visiblePapers.filter((p) => p.examType === exam);
       return {
         id: `${idPrefix}-exam-${exam.toLowerCase()}`,
         label: `${exam} papers`,
-        meta: `${count} sample`,
+        meta: formatShortCountLabel(examPapers),
         badge: "Exam",
         href: `/search?exam=${encodeURIComponent(exam)}`,
         searchQuery: exam,
@@ -1026,16 +1043,23 @@ export function getAutocompleteSuggestions(
           (code !== null && course.normalizedCourseCode === code)
         );
       })
-      .map((course) => ({
-        id: `${idPrefix}-course-${course.courseSlug}`,
-        label: course.courseCode
-          ? `${course.courseCode} — ${course.course}`
-          : course.course,
-        meta: `${course.count} sample`,
-        badge: "Course",
-        href: getCoursePath(course.department, course.courseSlug),
-        searchQuery: course.course,
-      }));
+      .map((course) => {
+        const coursePapers = visiblePapers.filter(
+          (p) =>
+            p.department === course.department &&
+            p.courseSlug === course.courseSlug,
+        );
+        return {
+          id: `${idPrefix}-course-${course.courseSlug}`,
+          label: course.courseCode
+            ? `${course.courseCode} — ${course.course}`
+            : course.course,
+          meta: formatShortCountLabel(coursePapers),
+          badge: "Course",
+          href: getCoursePath(course.department, course.courseSlug),
+          searchQuery: course.course,
+        };
+      });
 
     const matchingPapers = visiblePapers.filter(
       (paper) => scorePaperForQuery(paper, q).matched,
@@ -1046,10 +1070,17 @@ export function getAutocompleteSuggestions(
         id: `${idPrefix}-paper-${paper.id}`,
         label: paper.title,
         meta: `${paper.examType} · ${paper.year}`,
-        badge: "Sample",
+        badge: paper.status === "Real" ? "Past paper" : "Sample",
         href: getPaperPath(paper),
         searchQuery: paper.title,
       }));
+    const paperCounts = getPaperStatusCounts(matchingPapers);
+    const papersHeading =
+      paperCounts.real > 0 && paperCounts.sample === 0
+        ? "Past papers"
+        : paperCounts.sample > 0 && paperCounts.real === 0
+          ? "Sample listings"
+          : "Papers & sample listings";
 
     return {
       departments,
@@ -1057,6 +1088,7 @@ export function getAutocompleteSuggestions(
       exams,
       courses,
       papers,
+      papersHeading,
       totalMatches:
         departments.length +
         semesters.length +
@@ -1121,7 +1153,7 @@ export function getAutocompleteSuggestions(
       ? [
           {
             key: "papers" as const,
-            heading: "Sample papers",
+            heading: matched.papersHeading,
             items: matched.papers,
           },
         ]

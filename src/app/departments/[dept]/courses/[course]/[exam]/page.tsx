@@ -20,6 +20,8 @@ import {
 } from "@/lib/paper-routes";
 import {
   buildCourseExamMetadataDescription,
+  buildCourseExamPageTitle,
+  buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -40,7 +42,7 @@ export async function generateMetadata({
   if (!relation || !examType) {
     const decision = getIndexingDecision({ routeType: "not-found" }, config);
     return {
-      title: `Not found | ${SITE_NAME}`,
+      title: `Not Found | ${SITE_NAME}`,
       robots: getRobotsMetadata(decision),
     };
   }
@@ -48,7 +50,7 @@ export async function generateMetadata({
   if (!found) {
     const decision = getIndexingDecision({ routeType: "not-found" }, config);
     return {
-      title: `Not found | ${SITE_NAME}`,
+      title: `Not Found | ${SITE_NAME}`,
       robots: getRobotsMetadata(decision),
     };
   }
@@ -69,15 +71,22 @@ export async function generateMetadata({
     },
     config,
   );
+  const title = buildCourseExamPageTitle(heading, examType);
+  const description = buildCourseExamMetadataDescription(
+    heading,
+    relation.department.name,
+    examType,
+    matchingPapers,
+  );
 
   return {
-    title: `${heading} ${examType} — ${relation.department.name} | ${SITE_NAME}`,
-    description: buildCourseExamMetadataDescription(
-      heading,
-      relation.department.name,
-      examType,
-      matchingPapers,
-    ),
+    title,
+    description,
+    ...buildSocialMetadata({
+      title,
+      description,
+      canonicalUrl: decision.canonicalUrl,
+    }),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,
@@ -120,7 +129,7 @@ export default async function CourseExamPage({
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: "Home", path: "/" },
-    { name: "Papers", path: "/papers" },
+    { name: "Departments", path: "/papers" },
     {
       name: relation.department.name,
       path: getDepartmentPath(relation.department.slug),
@@ -136,7 +145,7 @@ export default async function CourseExamPage({
     <>
       <JsonLd data={breadcrumbJsonLd} />
       <Suspense
-        fallback={<PapersLoadingSkeleton heading={`${heading} — ${examType}`} />}
+        fallback={<PapersLoadingSkeleton heading={`${heading} ${examType} Past Papers`} />}
       >
         <PapersBrowser
           pathFilters={{

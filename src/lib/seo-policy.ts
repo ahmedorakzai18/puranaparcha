@@ -4,21 +4,28 @@ import {
   SAMPLE_PAPERS,
   SITE_NAME,
   SITE_TAGLINE,
+  formatCourseHeading,
   formatSemester,
   getDepartmentExamPath,
   getDepartmentExamYearPath,
+  getPaperFileAvailabilityText,
+  getPaperStatusCounts,
   getSemesterPath,
   getVisiblePapers,
   isWithdrawnPaper,
   resolvePaperDetail,
   type ExamType,
+  type PaperStatusCounts,
   type SamplePaper,
 } from "./catalog";
 import {
+  applyResultsFilterAndSort,
   buildResultsUrl,
   getDepartmentCourseExamUrl,
   getDepartmentCourseUrl,
   getDepartmentUrl,
+  getRawQueryEntries,
+  normalizePagination,
   parseResultsRoute,
   validateDepartmentParam,
   validateDeptCourseRelation,
@@ -27,12 +34,21 @@ import {
   validateYearParam,
   type RawQueryParams,
 } from "./paper-routes";
+import { PAGE_SIZE } from "./search";
+
+export { getPaperStatusCounts, type PaperStatusCounts };
 
 /**
  * Single authoritative production origin for canonical URLs, sitemap, and robots.txt.
  * Never derived from request headers, window.location, or untrusted query params.
  */
 export const SITE_ORIGIN = new URL(LIVE_URL).origin;
+
+/** Reusable branded Open Graph image generated statically by src/app/opengraph-image.tsx. */
+export const OG_IMAGE_PATH = "/opengraph-image";
+export const OG_IMAGE_URL = `${SITE_ORIGIN}${OG_IMAGE_PATH}`;
+export const OG_IMAGE_SIZE = { width: 1200, height: 630 } as const;
+export const OG_IMAGE_ALT = `${SITE_NAME} — Student-built archive for university past papers`;
 
 /** Server-only environment variable name controlling owner publication permission. */
 export const PUBLIC_INDEXING_ENV_VAR = "PUBLIC_INDEXING_ENABLED";
@@ -97,13 +113,6 @@ export type SeoRouteInput = {
   queryParams?: RawQueryParams | null;
   /** Explicit route validity override when caller already validated route params. */
   isRouteValid?: boolean;
-};
-
-export type PaperStatusCounts = {
-  real: number;
-  sample: number;
-  visible: number;
-  withdrawn: number;
 };
 
 export type CanonicalResolution = {
@@ -218,28 +227,6 @@ export function getPublishedRealPapers(
   papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): SamplePaper[] {
   return papers.filter((paper) => paper.status === "Real");
-}
-
-/**
- * Counts papers strictly by explicit status. Withdrawn and unrecognized
- * statuses are never included in `real`, `sample`, or `visible`.
- */
-export function getPaperStatusCounts(
-  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
-): PaperStatusCounts {
-  let real = 0;
-  let sample = 0;
-  let withdrawn = 0;
-  for (const paper of papers) {
-    if (paper.status === "Real") {
-      real += 1;
-    } else if (paper.status === "Sample") {
-      sample += 1;
-    } else if (paper.status === "Withdrawn") {
-      withdrawn += 1;
-    }
-  }
-  return { real, sample, visible: real + sample, withdrawn };
 }
 
 function pluralize(count: number, singular: string, plural: string): string {
@@ -410,26 +397,97 @@ export function buildDeptExamYearMetadataDescription(
   return `Browse ${phrase} (${year}) for ${departmentName} on ${SITE_NAME}.`;
 }
 
+export function buildHomePageTitle(): string {
+  return `${SITE_NAME} | IMSciences Past Papers`;
+}
+
+export function buildDepartmentPageTitle(departmentName: string): string {
+  return `${departmentName} Past Papers | ${SITE_NAME}`;
+}
+
+export function buildCoursePageTitle(
+  courseHeading: string,
+  departmentName: string,
+): string {
+  return `${courseHeading} Past Papers - ${departmentName} | ${SITE_NAME}`;
+}
+
+export function buildCourseExamPageTitle(
+  courseHeading: string,
+  examType: ExamType,
+): string {
+  return `${courseHeading} ${examType} Past Papers | ${SITE_NAME}`;
+}
+
 export function buildDetailMetadataCopy(
   paper: SamplePaper,
   departmentName?: string | null,
 ): { title: string; description: string } {
   if (isWithdrawnPaper(paper)) {
     return {
-      title: `Listing withdrawn | ${SITE_NAME}`,
-      description: `This listing (#${paper.id}) has been withdrawn from the archive.`,
+      title: `Listing Withdrawn | ${SITE_NAME}`,
+      description: `This listing (#${paper.id}) has been withdrawn from the archive and is no longer available.`,
     };
   }
-  const deptSuffix = departmentName ? ` (${departmentName})` : "";
+  const heading = formatCourseHeading(paper);
+  const deptLabel = departmentName?.trim() || "";
+  const fileAvailability = getPaperFileAvailabilityText(paper);
+
   if (paper.status === "Real") {
+    const titleBase = deptLabel
+      ? `${heading} ${paper.examType} ${paper.year} - ${deptLabel}`
+      : `${heading} ${paper.examType} ${paper.year}`;
     return {
-      title: `${paper.title} (#${paper.id}) | ${SITE_NAME}`,
-      description: `Past paper listing #${paper.id} for ${paper.course} ${paper.examType} ${paper.year}${deptSuffix}.`,
+      title: `${titleBase} | ${SITE_NAME}`,
+      description: `Past paper listing #${paper.id} for ${heading} ${paper.examType} ${paper.year}${deptLabel ? ` (${deptLabel})` : ""}. ${fileAvailability}.`,
     };
   }
   return {
-    title: `${paper.title} (Sample #${paper.id}) | ${SITE_NAME}`,
-    description: `Sample placeholder listing #${paper.id} for ${paper.course} ${paper.examType} ${paper.year}${deptSuffix}. No file attached yet.`,
+    title: `${heading} ${paper.examType} ${paper.year} - Sample Listing | ${SITE_NAME}`,
+    description: `Preview sample listing #${paper.id} for ${heading} ${paper.examType} ${paper.year}${deptLabel ? ` (${deptLabel})` : ""}. Real paper file is not published yet.`,
+  };
+}
+
+/** Strips a single trailing " | Purana Parcha" brand suffix for clean social titles. */
+export function stripSiteNameSuffix(title: string): string {
+  const suffix = ` | ${SITE_NAME}`;
+  return title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
+}
+
+/**
+ * Builds consistent Open Graph and Twitter metadata pinned to SITE_ORIGIN and
+ * the single reusable branded OG image.
+ */
+export function buildSocialMetadata(input: {
+  title: string;
+  description: string;
+  canonicalUrl: string | null;
+  imageAlt?: string;
+}): Pick<Metadata, "openGraph" | "twitter"> {
+  const socialTitle = stripSiteNameSuffix(input.title);
+  const imageAlt = input.imageAlt ?? OG_IMAGE_ALT;
+  return {
+    openGraph: {
+      title: socialTitle,
+      description: input.description,
+      siteName: SITE_NAME,
+      type: "website",
+      ...(input.canonicalUrl ? { url: input.canonicalUrl } : {}),
+      images: [
+        {
+          url: OG_IMAGE_URL,
+          width: OG_IMAGE_SIZE.width,
+          height: OG_IMAGE_SIZE.height,
+          alt: imageAlt,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: socialTitle,
+      description: input.description,
+      images: [OG_IMAGE_URL],
+    },
   };
 }
 
@@ -492,37 +550,6 @@ export function buildCanonicalUrl(relativePath: string): string {
   return qs ? `${SITE_ORIGIN}${cleanPath}?${qs}` : `${SITE_ORIGIN}${cleanPath}`;
 }
 
-function toQueryEntries(queryParams?: RawQueryParams | null): Array<[string, string]> {
-  if (!queryParams) {
-    return [];
-  }
-  if (
-    typeof (queryParams as URLSearchParams).entries === "function" &&
-    !(queryParams instanceof Array)
-  ) {
-    return Array.from((queryParams as URLSearchParams).entries());
-  }
-  if (
-    typeof (queryParams as { getAll(name: string): string[] }).getAll === "function" &&
-    !(queryParams instanceof Array)
-  ) {
-    return [];
-  }
-  const entries: Array<[string, string]> = [];
-  for (const [key, value] of Object.entries(
-    queryParams as Record<string, string | string[] | undefined>,
-  )) {
-    if (typeof value === "string") {
-      entries.push([key, value]);
-    } else if (Array.isArray(value)) {
-      for (const item of value) {
-        entries.push([key, item]);
-      }
-    }
-  }
-  return entries;
-}
-
 type QueryAnalysis = {
   hasAnyParam: boolean;
   hasFilterParam: boolean;
@@ -534,7 +561,7 @@ type QueryAnalysis = {
 };
 
 function analyzeQueryParams(queryParams?: RawQueryParams | null): QueryAnalysis {
-  const entries = toQueryEntries(queryParams);
+  const entries = getRawQueryEntries(queryParams);
   const normalized = new URLSearchParams();
   let hasFilterParam = false;
   let hasSortParam = false;
@@ -553,13 +580,13 @@ function analyzeQueryParams(queryParams?: RawQueryParams | null): QueryAnalysis 
 
     if (key === "page") {
       hasPageParam = true;
-      normalized.append(key, rawValue);
+      normalized.append("page", rawValue);
       continue;
     }
 
     if (key === "sort") {
       hasSortParam = true;
-      normalized.append(key, rawValue);
+      normalized.append("sort", rawValue);
       continue;
     }
 
@@ -606,10 +633,23 @@ function resolveCollectionCanonicalPath(
   );
   const hasFilters =
     query.hasFilterParam || parsed.invalidQueryFilters.length > 0;
-  const page = parsed.state.page;
 
-  // Tracking-only, page=1-only, unknown-only, or sorting-only without filters/pagination
-  // may canonicalize to the clean collection equivalent.
+  // Compute actual matching count with the exact same pipeline as PapersBrowser
+  // so out-of-range page numbers normalize identically in metadata and browser UI.
+  const visiblePapers = getVisiblePapers(papers);
+  const matchingCount = applyResultsFilterAndSort(
+    parsed.state,
+    visiblePapers,
+    parsed.invalidQueryFilters,
+  ).sorted.length;
+  const page = normalizePagination(
+    matchingCount,
+    parsed.state.page,
+    PAGE_SIZE,
+  ).safePage;
+
+  // Tracking-only, page=1 (or clamped-to-1)-only, unknown-only, or sorting-only
+  // without filters or genuine page 2+ canonicalize to the clean collection URL.
   if (!hasFilters && page <= 1) {
     return baseCleanPath;
   }
@@ -630,9 +670,15 @@ function resolveCollectionCanonicalPath(
     return qs ? `${baseCleanPath}?${qs}` : baseCleanPath;
   }
 
-  // If only pagination (>1) is present on a clean landing, keep it anchored on baseCleanPath.
+  // If only pagination (>1) (and optional non-default sort) is present on a clean landing,
+  // keep it anchored on baseCleanPath while omitting default sort and page=1.
   if (!hasFilters && page > 1) {
-    return `${baseCleanPath}?page=${page}`;
+    const params = new URLSearchParams();
+    if (query.hasSortParam && parsed.state.sort !== "year") {
+      params.set("sort", parsed.state.sort);
+    }
+    params.set("page", String(page));
+    return `${baseCleanPath}?${params.toString()}`;
   }
 
   // Valid filtered and/or paginated view: use Step 3.2 URL builder for deterministic
@@ -647,7 +693,7 @@ function resolveCollectionCanonicalPath(
       teacher: parsed.state.teacher,
       section: parsed.state.section,
       q: parsed.state.q,
-      sort: hasFilters ? parsed.state.sort : undefined,
+      sort: hasFilters || page > 1 ? parsed.state.sort : undefined,
       page,
     },
     papers,
@@ -1293,6 +1339,46 @@ export function getSitemapEntries(
   }
 
   return entries;
+}
+
+export function serializeJsonLd(data: Record<string, unknown>): string {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026");
+}
+
+export function buildBreadcrumbJsonLd(
+  items: Array<{ name: string; path: string }>,
+): Record<string, unknown> {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: items.map((item, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: item.name,
+      item: buildCanonicalUrl(item.path),
+    })),
+  };
+}
+
+export function buildItemListJsonLd(
+  name: string,
+  items: Array<{ name: string; path: string }>,
+): Record<string, unknown> {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name,
+    numberOfItems: items.length,
+    itemListElement: items.map((item, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: item.name,
+      url: buildCanonicalUrl(item.path),
+    })),
+  };
 }
 
 /**

@@ -18,18 +18,23 @@ import {
   getDepartmentExamYearPath,
   getDepartmentPath,
   getPaperByRouteParam,
+  getPaperFileAvailabilityText,
   getPaperRouteSegment,
+  getRelatedPapers,
   getSemesterPath,
   getSemesterSlug,
   getVisiblePapers,
+  hasAttachedFile,
   resolvePaperDetail,
 } from "@/lib/catalog";
 import {
   appendQueryParams,
   getCrossDepartmentSubjectUrl,
+  getDepartmentCourseExamUrl,
 } from "@/lib/paper-routes";
 import {
   buildDetailMetadataCopy,
+  buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -51,7 +56,7 @@ export async function generateMetadata({
   if (!paper) {
     const decision = getIndexingDecision({ routeType: "not-found" }, config);
     return {
-      title: `Paper not found | ${SITE_NAME}`,
+      title: `Paper Not Found | ${SITE_NAME}`,
       robots: getRobotsMetadata(decision),
     };
   }
@@ -66,6 +71,11 @@ export async function generateMetadata({
   return {
     title: copy.title,
     description: copy.description,
+    ...buildSocialMetadata({
+      title: copy.title,
+      description: copy.description,
+      canonicalUrl: decision.canonicalUrl,
+    }),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,
@@ -93,6 +103,11 @@ export default async function PaperDetailPage({
   const departmentName = department?.name ?? paper.department;
   const courseHeading = formatCourseHeading(paper);
   const coursePath = getCoursePath(paper.department, paper.courseSlug);
+  const courseExamPath = getDepartmentCourseExamUrl(
+    paper.department,
+    paper.courseSlug,
+    paper.examType,
+  );
   const crossDeptSubjectUrl = getCrossDepartmentSubjectUrl(paper.courseSlug);
   const semesterLabel = formatSemester(paper.semester);
   const semesterSlug = getSemesterSlug(paper.semester);
@@ -118,7 +133,8 @@ export default async function PaperDetailPage({
           </h1>
           <p className="max-w-2xl text-sm leading-relaxed text-ink-secondary">
             Listing #{paper.id} is no longer included in archive listings,
-            counts, or filters. No file or preview is available.
+            counts, search, related items, or sitemaps. No file or preview is
+            available.
           </p>
           <div className="flex flex-wrap gap-2">
             <Link
@@ -139,30 +155,37 @@ export default async function PaperDetailPage({
     );
   }
 
-  const otherPapersForCourse = getVisiblePapers(SAMPLE_PAPERS)
-    .filter(
-      (item) =>
-        item.department === paper.department &&
-        item.courseSlug === paper.courseSlug &&
-        item.id !== paper.id,
-    )
-    .sort((a, b) => b.year - a.year || a.examType.localeCompare(b.examType));
+  const isSample = paper.status === "Sample";
+  const fileAttached = hasAttachedFile(paper);
+  const fileAvailabilityText = getPaperFileAvailabilityText(paper);
 
-  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+  const visibleCatalog = getVisiblePapers(SAMPLE_PAPERS);
+  const courseAllPapers = visibleCatalog.filter(
+    (item) =>
+      item.department === paper.department &&
+      item.courseSlug === paper.courseSlug,
+  );
+  const hasMidterms = courseAllPapers.some((item) => item.examType === "Midterm");
+  const hasFinals = courseAllPapers.some((item) => item.examType === "Final");
+  const otherYears = Array.from(
+    new Set(
+      courseAllPapers
+        .filter((item) => item.year !== paper.year)
+        .map((item) => item.year),
+    ),
+  ).sort((a, b) => b - a);
+
+  const relatedItems = getRelatedPapers(paper, visibleCatalog, 4);
+
+  const breadcrumbTrail = [
     { name: "Home", path: "/" },
     { name: "Departments", path: "/papers" },
     { name: departmentName, path: getDepartmentPath(paper.department) },
-    ...(semesterSlug
-      ? [
-          {
-            name: semesterLabel,
-            path: getSemesterPath(paper.department, semesterSlug),
-          },
-        ]
-      : []),
-    { name: courseHeading, path: coursePath },
-    { name: `${paper.examType} ${paper.year}`, path: canonicalPath },
-  ]);
+    { name: paper.course, path: coursePath },
+    { name: paper.examType, path: courseExamPath },
+    { name: String(paper.year), path: canonicalPath },
+  ];
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd(breadcrumbTrail);
 
   return (
     <article className="flex flex-col gap-6">
@@ -171,46 +194,44 @@ export default async function PaperDetailPage({
       <Breadcrumbs
         backLabel={`Back to ${paper.course}`}
         backHref={coursePath}
-        items={[
-          { label: "Home", href: "/" },
-          { label: "Departments", href: "/papers" },
-          { label: departmentName, href: getDepartmentPath(paper.department) },
-          ...(semesterSlug
-            ? [
-                {
-                  label: semesterLabel,
-                  href: getSemesterPath(paper.department, semesterSlug),
-                },
-              ]
-            : []),
-          { label: courseHeading, href: coursePath },
-          { label: `#${paper.id}` },
-        ]}
+        items={breadcrumbTrail.map((item, idx) =>
+          idx === breadcrumbTrail.length - 1
+            ? { label: item.name }
+            : { label: item.name, href: item.path },
+        )}
       />
 
-      {/* Sample banner */}
-      <div
-        role="note"
-        className="border border-rule bg-highlight-soft px-4 py-3 text-xs leading-relaxed text-ink sm:text-sm"
-      >
-        <span className="font-semibold">Sample listing — no file attached:</span>{" "}
-        This page previews the structure for a future past paper record. There
-        is no PDF preview, download, verified source, or solution attached yet.
-      </div>
+      {/* Status-aware banner: sample warning shown ONLY for Sample listings */}
+      {isSample && (
+        <div
+          role="note"
+          className="border border-rule bg-highlight-soft px-4 py-3 text-xs leading-relaxed text-ink sm:text-sm"
+        >
+          <span className="font-semibold">Sample listing — no file attached:</span>{" "}
+          This page previews the structure for a future past paper record. No
+          real exam file, verified source, or solution is attached yet.
+        </div>
+      )}
 
       {/* Heading & actions */}
       <header className="flex flex-col gap-4 border-b border-rule pb-5">
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-full bg-highlight-soft px-2.5 py-0.5 font-semibold tracking-wide text-highlight-text">
-              {paper.status.toUpperCase()}
+            <span
+              className={
+                isSample
+                  ? "rounded-full bg-highlight-soft px-2.5 py-0.5 font-semibold tracking-wide text-highlight-text"
+                  : "rounded-full border border-rule-strong bg-surface-subtle px-2.5 py-0.5 font-semibold tracking-wide text-ink"
+              }
+            >
+              {isSample ? "SAMPLE LISTING" : "PAST PAPER"}
             </span>
             <span className="font-mono font-medium text-ink-secondary">
               Paper ID #{paper.id}
             </span>
           </div>
           <h1 className="text-[clamp(1.625rem,3.2vw,2.25rem)] leading-tight font-semibold tracking-tight text-ink break-words">
-            {courseHeading} &mdash; {paper.examType} {paper.year}
+            {courseHeading} {paper.examType} {paper.year}
           </h1>
           <p className="text-sm text-ink-secondary">
             {paper.institute} &middot; {departmentName} &middot; {semesterLabel}
@@ -220,6 +241,7 @@ export default async function PaperDetailPage({
         <PaperActions
           paperId={paper.id}
           paperTitle={paper.title}
+          paperStatus={paper.status}
           departmentSlug={paper.department}
           course={paper.course}
           examType={paper.examType}
@@ -241,9 +263,7 @@ export default async function PaperDetailPage({
             <dt className="text-xs text-ink-muted">Paper ID</dt>
             <dd className="font-mono font-medium text-ink">#{paper.id}</dd>
             <p className="mt-1 text-[11px] leading-snug text-ink-muted">
-              Unique archive number for reporting or sharing this exact paper;
-              starts at 1001 so IDs stay stable and aren&apos;t confused with
-              course codes or years.
+              Unique archive number for reporting or sharing this exact listing.
             </p>
           </div>
           <div className="bg-surface px-4 py-3">
@@ -262,7 +282,7 @@ export default async function PaperDetailPage({
             </dd>
           </div>
           <div className="bg-surface px-4 py-3">
-            <dt className="text-xs text-ink-muted">Course</dt>
+            <dt className="text-xs text-ink-muted">Subject</dt>
             <dd className="font-medium text-ink break-words">
               <Link
                 href={coursePath}
@@ -278,8 +298,7 @@ export default async function PaperDetailPage({
               {paper.courseCode ? paper.courseCode : "Not recorded"}
             </dd>
             <p className="mt-1 text-[11px] leading-snug text-ink-muted">
-              Official subject code printed on the paper (shown only once
-              verified).
+              Official subject code shown only once verified.
             </p>
           </div>
           <div className="bg-surface px-4 py-3">
@@ -301,7 +320,7 @@ export default async function PaperDetailPage({
             <dt className="text-xs text-ink-muted">Exam type</dt>
             <dd className="font-medium text-ink">
               <Link
-                href={getDepartmentExamPath(paper.department, paper.examType)}
+                href={courseExamPath}
                 className="underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
               >
                 {paper.examType}
@@ -324,6 +343,18 @@ export default async function PaperDetailPage({
             </dd>
           </div>
           <div className="bg-surface px-4 py-3">
+            <dt className="text-xs text-ink-muted">Status</dt>
+            <dd className="font-medium text-ink">
+              {isSample ? "Sample listing" : "Past paper"}
+            </dd>
+          </div>
+          <div className="bg-surface px-4 py-3">
+            <dt className="text-xs text-ink-muted">File availability</dt>
+            <dd className="font-medium text-ink-secondary">
+              {fileAvailabilityText}
+            </dd>
+          </div>
+          <div className="bg-surface px-4 py-3">
             <dt className="text-xs text-ink-muted">Teacher</dt>
             <dd className="font-medium text-ink-secondary">
               {formatTeacher(paper.teacher)}
@@ -339,30 +370,35 @@ export default async function PaperDetailPage({
           )}
         </dl>
 
-        <p className="text-xs leading-relaxed text-ink-muted break-words">
-          <span className="font-medium text-ink-secondary">Topics covered:</span>{" "}
-          {paper.topics.join(", ")}
-        </p>
+        {paper.topics.length > 0 && (
+          <p className="text-xs leading-relaxed text-ink-muted break-words">
+            <span className="font-medium text-ink-secondary">Topics listed:</span>{" "}
+            {paper.topics.join(", ")}
+          </p>
+        )}
       </section>
 
-      {/* Honest preview placeholder — no fake/disabled download */}
+      {/* Honest file availability box — never implies downloadable from status alone */}
       <section
         aria-labelledby="preview-heading"
         className="flex flex-col items-start gap-3 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5"
       >
         <h2 id="preview-heading" className="text-base font-semibold text-ink">
-          File preview unavailable
+          {fileAttached ? "File availability" : "File preview unavailable"}
         </h2>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-secondary">
-          No PDF or image scan is attached to this sample listing yet. Real
-          files will only appear after student submission and review.
+          {fileAttached
+            ? paper.fileStatus
+            : isSample
+              ? "No file or scan is attached to this sample listing yet. Real files will only appear after student submission and review."
+              : "This past paper record does not have a file attached yet. You can request a copy or contribute a readable scan once uploads open."}
         </p>
         <div className="flex flex-wrap gap-2">
           <Link
             href="/contribute"
             className="inline-flex min-h-11 items-center justify-center rounded-control bg-highlight px-4 text-sm font-semibold text-highlight-ink hover:bg-highlight-hover sm:min-h-10"
           >
-            How to contribute a real paper
+            How to contribute a paper
           </Link>
           <Link
             href={`/request?dept=${encodeURIComponent(paper.department)}&course=${encodeURIComponent(paper.course)}&exam=${encodeURIComponent(paper.examType)}&year=${paper.year}${paper.semester ? `&semester=${encodeURIComponent(paper.semester)}` : ""}`}
@@ -409,43 +445,107 @@ export default async function PaperDetailPage({
         </p>
       </section>
 
-      {/* Subject navigation + other papers for course */}
+      {/* Internal discovery links */}
       <section
-        aria-labelledby="other-course-papers-heading"
-        className="flex flex-col gap-3 border-t border-rule pt-5"
+        aria-labelledby="explore-more-heading"
+        className="flex flex-col gap-2.5 border-t border-rule pt-5"
       >
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2
-            id="other-course-papers-heading"
-            className="text-base font-semibold text-ink"
+        <h2
+          id="explore-more-heading"
+          className="text-sm font-semibold text-ink"
+        >
+          Browse more
+        </h2>
+        <div className="flex flex-wrap gap-2 text-xs">
+          <Link
+            href={coursePath}
+            className="inline-flex min-h-9 items-center rounded-control border border-rule-strong bg-surface px-3 py-1.5 font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
           >
-            {otherPapersForCourse.length > 0
-              ? `Other listings for ${paper.course}`
-              : `More in ${paper.course}`}
-          </h2>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            All {paper.course} ({departmentName})
+          </Link>
+          <Link
+            href={crossDeptSubjectUrl}
+            className="inline-flex min-h-9 items-center rounded-control border border-rule bg-surface px-3 py-1.5 font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink"
+          >
+            All {paper.course} across departments
+          </Link>
+          {hasMidterms && (
             <Link
-              href={crossDeptSubjectUrl}
-              className="font-medium text-highlight-text underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
+              href={getDepartmentCourseExamUrl(
+                paper.department,
+                paper.courseSlug,
+                "Midterm",
+              )}
+              className="inline-flex min-h-9 items-center rounded-control border border-rule bg-surface px-3 py-1.5 font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink"
             >
-              View all {paper.course} papers
+              {paper.course} Midterms
             </Link>
+          )}
+          {hasFinals && (
             <Link
-              href={coursePath}
-              className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 hover:text-ink hover:decoration-ink"
+              href={getDepartmentCourseExamUrl(
+                paper.department,
+                paper.courseSlug,
+                "Final",
+              )}
+              className="inline-flex min-h-9 items-center rounded-control border border-rule bg-surface px-3 py-1.5 font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink"
             >
-              {departmentName} &mdash; {paper.course}
+              {paper.course} Finals
+            </Link>
+          )}
+          <Link
+            href={getDepartmentPath(paper.department)}
+            className="inline-flex min-h-9 items-center rounded-control border border-rule bg-surface px-3 py-1.5 font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink"
+          >
+            Browse {departmentName}
+          </Link>
+          {otherYears.map((yr) => (
+            <Link
+              key={yr}
+              href={`${coursePath}?year=${yr}`}
+              className="inline-flex min-h-9 items-center rounded-control border border-rule bg-surface px-3 py-1.5 font-medium tabular-nums text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink"
+            >
+              {paper.course} ({yr})
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* Deterministic related papers (hidden when none) */}
+      {relatedItems.length > 0 && (
+        <section
+          aria-labelledby="related-papers-heading"
+          className="flex flex-col gap-3 border-t border-rule pt-5"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2
+              id="related-papers-heading"
+              className="text-base font-semibold text-ink"
+            >
+              Related papers
+            </h2>
+            <Link
+              href={getDepartmentExamPath(paper.department, paper.examType)}
+              className="text-xs font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 hover:text-ink hover:decoration-ink"
+            >
+              More {paper.examType} in {departmentName}
             </Link>
           </div>
-        </div>
-        {otherPapersForCourse.length > 0 && (
           <ul className="divide-y divide-rule border border-rule bg-surface">
-            {otherPapersForCourse.map((item) => (
-              <PaperRow key={item.id} paper={item} showExamAndYear />
+            {relatedItems.map((entry) => (
+              <PaperRow
+                key={entry.paper.id}
+                paper={entry.paper}
+                showDepartment={entry.reason === "other-department"}
+                showExamAndYear
+                broaderLabel={
+                  entry.isBroader ? `Same semester (${semesterLabel})` : undefined
+                }
+              />
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
     </article>
   );
 }

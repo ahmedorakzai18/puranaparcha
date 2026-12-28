@@ -14,6 +14,8 @@ import {
 import { validateDepartmentParam } from "@/lib/paper-routes";
 import {
   buildDepartmentMetadataDescription,
+  buildDepartmentPageTitle,
+  buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -33,7 +35,7 @@ export async function generateMetadata({
   if (!department) {
     const decision = getIndexingDecision({ routeType: "not-found" }, config);
     return {
-      title: `Department not found | ${SITE_NAME}`,
+      title: `Department Not Found | ${SITE_NAME}`,
       robots: getRobotsMetadata(decision),
     };
   }
@@ -48,10 +50,17 @@ export async function generateMetadata({
     },
     config,
   );
+  const title = buildDepartmentPageTitle(department.name);
+  const description = buildDepartmentMetadataDescription(department.name, papers);
 
   return {
-    title: `${department.name} Past Papers | ${SITE_NAME}`,
-    description: buildDepartmentMetadataDescription(department.name, papers),
+    title,
+    description,
+    ...buildSocialMetadata({
+      title,
+      description,
+      canonicalUrl: decision.canonicalUrl,
+    }),
     alternates: decision.canonicalPath
       ? { canonical: decision.canonicalPath }
       : undefined,
@@ -79,14 +88,16 @@ export default async function DepartmentPage({
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: "Home", path: "/" },
-    { name: "Papers", path: "/papers" },
+    { name: "Departments", path: "/papers" },
     { name: department.name, path: deptPath },
   ]);
 
   return (
     <>
       <JsonLd data={breadcrumbJsonLd} />
-      <Suspense fallback={<PapersLoadingSkeleton heading={department.name} />}>
+      <Suspense
+        fallback={<PapersLoadingSkeleton heading={`${department.name} Past Papers`} />}
+      >
         <PapersBrowser
           pathFilters={{ department: department.slug }}
           showSemesterLinks

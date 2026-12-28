@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { SITE_NAME } from "@/lib/catalog";
 import {
   buildSearchMetadataDescription,
+  buildSocialMetadata,
   getIndexingDecision,
   getRobotsMetadata,
   getServerSeoConfig,
@@ -14,10 +15,17 @@ const searchDecision = getIndexingDecision(
   { routeType: "search" },
   searchSeoConfig,
 );
+const searchTitle = `Search Archive | ${SITE_NAME}`;
+const searchDescription = buildSearchMetadataDescription(searchSeoConfig.papers);
 
 export const metadata: Metadata = {
-  title: `Search Archive | ${SITE_NAME}`,
-  description: buildSearchMetadataDescription(searchSeoConfig.papers),
+  title: searchTitle,
+  description: searchDescription,
+  ...buildSocialMetadata({
+    title: searchTitle,
+    description: searchDescription,
+    canonicalUrl: searchDecision.canonicalUrl,
+  }),
   alternates: searchDecision.canonicalPath
     ? { canonical: searchDecision.canonicalPath }
     : undefined,
