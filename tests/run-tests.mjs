@@ -33,6 +33,7 @@ try {
       path.join(repoRoot, "tests", "step4b.test.ts"),
       path.join(repoRoot, "tests", "step4b1.test.ts"),
       path.join(repoRoot, "tests", "step4b2.test.ts"),
+      path.join(repoRoot, "tests", "step4b3.test.ts"),
     ],
     { cwd: repoRoot, stdio: "inherit" },
   );
@@ -46,6 +47,7 @@ try {
       path.join(outDir, "tests", "step4b.test.js"),
       path.join(outDir, "tests", "step4b1.test.js"),
       path.join(outDir, "tests", "step4b2.test.js"),
+      path.join(outDir, "tests", "step4b3.test.js"),
     ];
     const run = spawnSync(process.execPath, ["--test", ...testFiles], {
       cwd: repoRoot,

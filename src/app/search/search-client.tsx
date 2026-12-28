@@ -21,6 +21,7 @@ import {
   getDidYouMeanSuggestions,
   getPaperStatusCounts,
   getPapersForDepartment,
+  validateSubjectValue,
 } from "@/lib/catalog";
 import { buildNormalizedPageUrl } from "@/lib/paper-routes";
 import {
@@ -51,14 +52,21 @@ function formatInvalidSearchFilter(item: InvalidSearchFilter): string {
   return `Invalid ${item.key}: ${joined}`;
 }
 
+function matchesInvalidKey(paramKey: string, invalidKey: string): boolean {
+  const lower = paramKey.trim().toLowerCase();
+  const target = invalidKey.trim().toLowerCase();
+  if (lower === target) return true;
+  if (target === "subject" && lower === "course") return true;
+  return false;
+}
+
 function removeQueryKeyPreservingOthers(
   searchParams: URLSearchParams,
   targetKey: string,
 ): string {
-  const lowerTarget = targetKey.toLowerCase();
   const next = new URLSearchParams();
   for (const [k, v] of searchParams.entries()) {
-    if (k.trim().toLowerCase() === lowerTarget) continue;
+    if (matchesInvalidKey(k, targetKey)) continue;
     if (k.trim().toLowerCase() === "page") continue;
     next.append(k, v);
   }
@@ -82,10 +90,15 @@ function buildSearchHrefPreservingInvalid(
   );
   for (const item of invalidFilters) {
     if (patchedKeys.has(item.key)) continue;
+    if (item.key === "subject" && patchedKeys.has("course")) continue;
     params.delete(item.key);
+    if (item.key === "subject") params.delete("course");
     for (const [k, v] of currentParams.entries()) {
-      if (k.trim().toLowerCase() === item.key && v.trim()) {
-        params.append(item.key, v);
+      if (matchesInvalidKey(k, item.key) && v.trim()) {
+        params.append(
+          item.key === "subject" ? k.trim().toLowerCase() : item.key,
+          v,
+        );
       }
     }
   }
@@ -321,9 +334,11 @@ export default function SearchClient() {
     });
   }
   for (const course of filters.course) {
+    if (invalidKeySet.has("subject")) continue;
+    const subjectName = validateSubjectValue(course)?.name ?? course;
     activeChips.push({
       key: `course-${course}`,
-      label: `Course: ${course}`,
+      label: `Subject: ${subjectName}`,
       onRemove: () =>
         navigateWith({
           course: filters.course.filter((item) => item !== course),

@@ -22,6 +22,7 @@ import {
   normalizeCourseCode,
   parseExamSegment,
   validateDepartmentValue,
+  validateSubjectValue,
   validateVisibleStatus,
   validateYearValue,
   type ExamType,
@@ -38,6 +39,7 @@ export type InvalidSearchFilterKey =
   | "dept"
   | "exam"
   | "year"
+  | "subject"
   | "semester"
   | "status";
 
@@ -219,6 +221,7 @@ function getSingleParam(
 
 export function parseSearchFilters(
   params: URLSearchParams | Record<string, string | string[] | undefined>,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): SearchFilters {
   const q = getSingleParam(params, "q").trim();
   const invalidFilters: InvalidSearchFilter[] = [];
@@ -267,7 +270,22 @@ export function parseSearchFilters(
   yearValid.sort((a, b) => b - a);
   pushInvalid("year", yearInvalid);
 
-  const course = parseListParam(params, "course").map((c) => c.toLowerCase());
+  const rawSubjectValues = [
+    ...parseListParam(params, "subject"),
+    ...parseListParam(params, "course"),
+  ];
+  const courseValid: string[] = [];
+  const courseInvalid: string[] = [];
+  for (const raw of rawSubjectValues) {
+    const matched = validateSubjectValue(raw, papers);
+    if (matched) {
+      if (!courseValid.includes(matched.slug)) courseValid.push(matched.slug);
+    } else {
+      courseInvalid.push(raw);
+    }
+  }
+  courseValid.sort();
+  pushInvalid("subject", courseInvalid);
 
   const semesterValid: string[] = [];
   const semesterInvalid: string[] = [];
@@ -317,7 +335,7 @@ export function parseSearchFilters(
     dept: deptValid,
     exam: examValid,
     year: yearValid,
-    course,
+    course: courseValid,
     semester: semesterValid,
     teacher,
     section,
@@ -343,7 +361,7 @@ export function buildSearchHref(filters: Partial<SearchFilters>): string {
     params.set("year", filters.year.join(","));
   }
   if (filters.course && filters.course.length > 0) {
-    params.set("course", filters.course.join(","));
+    params.set("subject", [...filters.course].sort().join(","));
   }
   if (filters.semester && filters.semester.length > 0) {
     params.set("semester", filters.semester.join(","));
@@ -931,7 +949,7 @@ export function runSearch(
       { facet: "dept", active: filters.dept.length > 0, label: "Department filter" },
       { facet: "exam", active: filters.exam.length > 0, label: "Exam filter" },
       { facet: "year", active: filters.year.length > 0, label: "Year filter" },
-      { facet: "course", active: filters.course.length > 0, label: "Course filter" },
+      { facet: "course", active: filters.course.length > 0, label: "Subject filter" },
       { facet: "semester", active: filters.semester.length > 0, label: "Semester filter" },
       { facet: "teacher", active: filters.teacher.length > 0, label: "Teacher filter" },
       { facet: "section", active: filters.section.length > 0, label: "Section filter" },

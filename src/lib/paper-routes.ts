@@ -1,7 +1,6 @@
 import {
   SAMPLE_PAPERS,
   UNIDENTIFIED_TEACHER,
-  deriveSubjects,
   formatAvailabilitySummary,
   formatSemester,
   getCoursePath,
@@ -17,11 +16,11 @@ import {
   getSemesterSlug,
   getVisiblePapers,
   getYearRangeLabel,
-  normalizeCourseCode,
   normalizeTeacherKey,
   parseExamSegment,
   resolveCanonicalTeacher,
   validateDepartmentValue,
+  validateSubjectValue,
   validateVisibleStatus,
   validateYearValue,
   type Department,
@@ -515,30 +514,7 @@ export function validateSubjectParam(
   raw: string | null | undefined,
   papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): Subject | undefined {
-  if (!raw || !raw.trim()) return undefined;
-  const trimmed = raw.trim();
-  const lower = trimmed.toLowerCase();
-  const normalizedCode = normalizeCourseCode(trimmed);
-  const subjects = deriveSubjects(papers);
-
-  // Exact slug / normalized code / exact name first
-  const exact = subjects.find(
-    (s) =>
-      s.slug.toLowerCase() === lower ||
-      s.name.toLowerCase() === lower ||
-      (normalizedCode !== null &&
-        s.normalizedCourseCode !== null &&
-        s.normalizedCourseCode === normalizedCode),
-  );
-  if (exact) return exact;
-
-  // Unique alias match only (never guess if an alias is ambiguous)
-  const aliasMatches = subjects.filter((s) =>
-    s.aliases.some((alias) => alias.trim().toLowerCase() === lower),
-  );
-  if (aliasMatches.length === 1) return aliasMatches[0];
-
-  return undefined;
+  return validateSubjectValue(raw, papers);
 }
 
 /**
@@ -761,14 +737,16 @@ export type ZeroResultsAnalysis = {
 
 function formatSemesterAlternativesSentence(
   alternatives: readonly SemesterAlternative[],
+  hasNarrowingFilters = false,
 ): string {
   if (alternatives.length === 0) return "";
+  const suffix = hasNarrowingFilters ? " matching your selected filters" : "";
   if (alternatives.length === 1) {
     const alt = alternatives[0];
-    return `${alt.semester} has ${alt.summary}.`;
+    return `${alt.semester} has ${alt.summary}${suffix}.`;
   }
   return alternatives
-    .map((alt) => `${alt.semester} has ${alt.summary}`)
+    .map((alt) => `${alt.semester} has ${alt.summary}${suffix}`)
     .join("; ") + ".";
 }
 
@@ -778,14 +756,10 @@ function buildSemesterAlternatives(
   examWord: string,
 ): SemesterAlternative[] {
   if (!state.semester) return [];
-  const otherSemScope: FilterSelection = {
-    department: state.department,
-    subject: state.subject,
-    exam: state.exam,
-  };
-  const otherSemPapers = filterPapers(otherSemScope, visible).filter(
-    (p) => formatSemester(p.semester) !== state.semester,
-  );
+  const otherSemPapers = applyResultsFilterAndSort(
+    { ...state, semester: null, page: 1 },
+    visible,
+  ).matched.filter((p) => formatSemester(p.semester) !== state.semester);
   if (otherSemPapers.length === 0) return [];
 
   const bySemester = new Map<string, SamplePaper[]>();
@@ -809,10 +783,8 @@ function buildSemesterAlternatives(
       });
       const href = buildResultsUrl(
         {
-          department: state.department,
+          ...state,
           semester: semLabel,
-          subject: state.subject,
-          exam: state.exam,
           page: 1,
         },
         visible,
@@ -981,7 +953,17 @@ export function analyzeZeroResults(
       visible,
       examWord,
     );
-    const semAltSentence = formatSemesterAlternativesSentence(semesterAlternatives);
+    const hasNarrowingFilters = Boolean(
+      state.year !== null ||
+        state.teacher ||
+        state.section ||
+        state.status ||
+        state.q,
+    );
+    const semAltSentence = formatSemesterAlternativesSentence(
+      semesterAlternatives,
+      hasNarrowingFilters,
+    );
     const isSampleOnlyAlt =
       semesterAlternatives.length > 0 &&
       semesterAlternatives.every((alt) => alt.counts.real === 0);

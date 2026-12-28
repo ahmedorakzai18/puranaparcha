@@ -185,11 +185,27 @@ function isKnownAppNavigationPath(rawPath: string): boolean {
   return APP_NAVIGATION_SEGMENTS.has(firstSegment);
 }
 
+function isValidInternalFilePath(rawPath: string): boolean {
+  if (!rawPath.startsWith("/") || rawPath.startsWith("//")) return false;
+  if (rawPath.length < 2) return false;
+  if (rawPath.includes("..")) return false;
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(rawPath);
+  } catch {
+    return false;
+  }
+  if (decodedPath.includes("..")) return false;
+  if (isKnownAppNavigationPath(decodedPath)) return false;
+  return true;
+}
+
 /**
  * Validates that a file reference is a safe non-navigation internal relative path
  * (not "//", no traversal, no whitespace/control chars) or a strict https:// URL
- * with a non-root path. Syntactic validity does NOT imply a verified or publicly
- * accessible document.
+ * with a non-root path. Same-origin absolute URLs are normalized to their pathname
+ * and validated with the exact same internal path rules. Syntactic validity does
+ * NOT imply a verified or publicly accessible document.
  */
 export function isValidFileReference(reference: unknown): reference is string {
   if (typeof reference !== "string") return false;
@@ -201,16 +217,16 @@ export function isValidFileReference(reference: unknown): reference is string {
   if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) return false;
 
   if (trimmed.startsWith("/")) {
-    if (trimmed.startsWith("//")) return false;
-    if (trimmed.length < 2) return false;
-    if (trimmed.includes("..")) return false;
-    if (isKnownAppNavigationPath(trimmed)) return false;
-    return true;
+    return isValidInternalFilePath(trimmed);
   }
 
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "https:" || !parsed.hostname) return false;
+    const siteOrigin = new URL(LIVE_URL).origin;
+    if (parsed.origin === siteOrigin) {
+      return isValidInternalFilePath(parsed.pathname);
+    }
     const cleanPath = parsed.pathname.replace(/\/+$/g, "");
     return cleanPath.length > 0;
   } catch {
@@ -1207,6 +1223,36 @@ export function validateVisibleStatus(
   if (lower === "real") return "Real";
   if (lower === "sample") return "Sample";
   return null;
+}
+
+/**
+ * Shared subject validator: resolves by slug, exact name, normalized course
+ * code, or unique exact alias against non-withdrawn catalog papers.
+ */
+export function validateSubjectValue(
+  raw: string | null | undefined,
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+): Subject | undefined {
+  if (!raw || !raw.trim()) return undefined;
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  const normalizedCode = normalizeCourseCode(trimmed);
+  const subjects = deriveSubjects(papers);
+
+  const exact = subjects.find(
+    (s) =>
+      s.slug.toLowerCase() === lower ||
+      s.name.toLowerCase() === lower ||
+      (normalizedCode !== null &&
+        s.normalizedCourseCode !== null &&
+        s.normalizedCourseCode === normalizedCode),
+  );
+  if (exact) return exact;
+
+  const aliasMatches = subjects.filter((s) =>
+    s.aliases.some((alias) => alias.trim().toLowerCase() === lower),
+  );
+  return aliasMatches.length === 1 ? aliasMatches[0] : undefined;
 }
 
 /** Shared department validator: slug, legacy slug, or unique exact alias. */
