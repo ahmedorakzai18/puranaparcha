@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import Breadcrumbs from "@/components/breadcrumbs";
+import CanonicalRedirect from "@/components/canonical-redirect";
 import { JsonLd, buildBreadcrumbJsonLd } from "@/components/json-ld";
 import PaperRow from "@/components/paper-row";
 import {
@@ -26,7 +28,6 @@ import {
   type PublicPaper,
 } from "@/lib/catalog";
 import {
-  appendQueryParams,
   getCrossDepartmentSubjectUrl,
   getDepartmentCourseExamUrl,
 } from "@/lib/paper-routes";
@@ -92,7 +93,6 @@ export async function generateMetadata({
 
 export default async function PaperDetailPage({
   params,
-  searchParams,
 }: PageProps<"/papers/[paper]">) {
   const { paper: rawParam } = await params;
   const activePapers = getActivePublicPapers();
@@ -102,7 +102,11 @@ export default async function PaperDetailPage({
     notFound();
   }
   if (lookup.status === "redirect") {
-    redirect(appendQueryParams(lookup.canonicalPath, await searchParams));
+    return (
+      <Suspense fallback={null}>
+        <CanonicalRedirect to={lookup.canonicalPath} />
+      </Suspense>
+    );
   }
 
   const { canonicalPath } = lookup;
