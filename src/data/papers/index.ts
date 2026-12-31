@@ -4,6 +4,9 @@ import {
   type RealPaperRecord,
   type ToPublicPaperOptions,
 } from "../../lib/catalog";
+import { BUSINESS_ADMINISTRATION_REAL_PAPERS } from "./business-administration";
+import { DATA_SCIENCE_REAL_PAPERS } from "./data-science";
+import { PSYCHOLOGY_REAL_PAPERS } from "./psychology";
 import { SOFTWARE_ENGINEERING_REAL_PAPERS } from "./software-engineering";
 
 /**
@@ -18,12 +21,13 @@ import { SOFTWARE_ENGINEERING_REAL_PAPERS } from "./software-engineering";
  *   internal provenance notes).
  * - Use `toPublicPaper()` / `getPublicRealPapers()` before passing records to
  *   public views or serialization boundaries.
- *
- * Intentionally empty in Step 5A.2 (zero real papers published).
  */
 export const REAL_PAPERS_BY_DEPARTMENT: Readonly<
   Record<string, readonly RealPaperRecord[]>
 > = {
+  "business-administration": BUSINESS_ADMINISTRATION_REAL_PAPERS,
+  "data-science": DATA_SCIENCE_REAL_PAPERS,
+  psychology: PSYCHOLOGY_REAL_PAPERS,
   "software-engineering": SOFTWARE_ENGINEERING_REAL_PAPERS,
 };
 
