@@ -179,13 +179,35 @@ describe("Step 5A.2: Real paper schema, IDs, and empty server data structure", (
     assert.equal(isValidSha256(undefined), false);
   });
 
-  it("keeps per-department server data files ready with zero Real papers published", () => {
-    assert.deepEqual(SOFTWARE_ENGINEERING_REAL_PAPERS, []);
-    assert.deepEqual(REAL_PAPERS, []);
-    assert.deepEqual(getRealPapersForDepartment("software-engineering"), []);
+  it("keeps per-department server data files registered with valid Real paper records", () => {
+    assert.equal(SOFTWARE_ENGINEERING_REAL_PAPERS.length, 5);
+    assert.equal(REAL_PAPERS.length, 12);
+    assert.equal(getRealPapersForDepartment("software-engineering").length, 5);
     assert.deepEqual(getRealPapersForDepartment("computer-science"), []);
-    assert.deepEqual(getPublicRealPapers(), []);
+    assert.equal(getPublicRealPapers().length, 12);
+    assert.deepEqual(getPublicRealPapers([]), []);
     assert.ok("software-engineering" in REAL_PAPERS_BY_DEPARTMENT);
+    assert.ok("data-science" in REAL_PAPERS_BY_DEPARTMENT);
+    assert.ok("business-administration" in REAL_PAPERS_BY_DEPARTMENT);
+    assert.ok("psychology" in REAL_PAPERS_BY_DEPARTMENT);
+    assert.ok("social-sciences" in REAL_PAPERS_BY_DEPARTMENT);
+    assert.deepEqual(
+      REAL_PAPERS.map((p) => p.id).sort(),
+      [
+        "10001",
+        "10002",
+        "10003",
+        "10004",
+        "10005",
+        "10006",
+        "10007",
+        "10008",
+        "10009",
+        "10010",
+        "10011",
+        "10012",
+      ],
+    );
   });
 
   it("enforces distinct stable Real paper ID range (10001+) separate from samples (1001-1999)", () => {

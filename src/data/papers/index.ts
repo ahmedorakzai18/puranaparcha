@@ -7,6 +7,7 @@ import {
 import { BUSINESS_ADMINISTRATION_REAL_PAPERS } from "./business-administration";
 import { DATA_SCIENCE_REAL_PAPERS } from "./data-science";
 import { PSYCHOLOGY_REAL_PAPERS } from "./psychology";
+import { SOCIAL_SCIENCES_REAL_PAPERS } from "./social-sciences";
 import { SOFTWARE_ENGINEERING_REAL_PAPERS } from "./software-engineering";
 
 /**
@@ -28,6 +29,7 @@ export const REAL_PAPERS_BY_DEPARTMENT: Readonly<
   "business-administration": BUSINESS_ADMINISTRATION_REAL_PAPERS,
   "data-science": DATA_SCIENCE_REAL_PAPERS,
   psychology: PSYCHOLOGY_REAL_PAPERS,
+  "social-sciences": SOCIAL_SCIENCES_REAL_PAPERS,
   "software-engineering": SOFTWARE_ENGINEERING_REAL_PAPERS,
 };
 
