@@ -180,15 +180,17 @@ describe("Step 5A.2: Real paper schema, IDs, and empty server data structure", (
   });
 
   it("keeps per-department server data files registered with valid Real paper records", () => {
-    assert.equal(SOFTWARE_ENGINEERING_REAL_PAPERS.length, 5);
-    assert.equal(REAL_PAPERS.length, 12);
-    assert.equal(getRealPapersForDepartment("software-engineering").length, 5);
+    assert.equal(SOFTWARE_ENGINEERING_REAL_PAPERS.length, 7);
+    assert.equal(REAL_PAPERS.length, 16);
+    assert.equal(getRealPapersForDepartment("software-engineering").length, 7);
+    assert.equal(getRealPapersForDepartment("english").length, 2);
     assert.deepEqual(getRealPapersForDepartment("computer-science"), []);
-    assert.equal(getPublicRealPapers().length, 12);
+    assert.equal(getPublicRealPapers().length, 16);
     assert.deepEqual(getPublicRealPapers([]), []);
     assert.ok("software-engineering" in REAL_PAPERS_BY_DEPARTMENT);
     assert.ok("data-science" in REAL_PAPERS_BY_DEPARTMENT);
     assert.ok("business-administration" in REAL_PAPERS_BY_DEPARTMENT);
+    assert.ok("english" in REAL_PAPERS_BY_DEPARTMENT);
     assert.ok("psychology" in REAL_PAPERS_BY_DEPARTMENT);
     assert.ok("social-sciences" in REAL_PAPERS_BY_DEPARTMENT);
     assert.deepEqual(
@@ -206,6 +208,10 @@ describe("Step 5A.2: Real paper schema, IDs, and empty server data structure", (
         "10010",
         "10011",
         "10012",
+        "10013",
+        "10014",
+        "10015",
+        "10016",
       ],
     );
   });

@@ -162,7 +162,7 @@ describe("Step 5A.3: Catalog validation script and core invariants", () => {
       recordsByDepartment: REAL_PAPERS_BY_DEPARTMENT,
     });
     assert.equal(current.ok, true);
-    assert.equal(current.checkedCount, 12);
+    assert.equal(current.checkedCount, 16);
     assert.equal(current.errors.length, 0);
 
     const clean = makeValidRealRecord();

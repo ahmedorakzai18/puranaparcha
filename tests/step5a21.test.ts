@@ -450,9 +450,9 @@ describe("Step 5A.2.1: Static import boundary for src/data/papers", () => {
 
 describe("Step 5A.2.1: Defensive helpers and guards", () => {
   it("getVisiblePublicRealPapers excludes withdrawn while getPublicRealPapers keeps tombstones", () => {
-    assert.equal(REAL_PAPERS.length, 12);
-    assert.equal(getPublicRealPapers().length, 12);
-    assert.equal(getVisiblePublicRealPapers().length, 12);
+    assert.equal(REAL_PAPERS.length, 16);
+    assert.equal(getPublicRealPapers().length, 16);
+    assert.equal(getVisiblePublicRealPapers().length, 16);
     assert.deepEqual(getPublicRealPapers([]), []);
     assert.deepEqual(getVisiblePublicRealPapers([]), []);
 
