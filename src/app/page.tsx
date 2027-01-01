@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import HomeFilterCard from "@/components/home-filter-card";
+import RecentlyViewedStrip from "@/components/recently-viewed-strip";
 import {
   DEPARTMENTS,
   INDEPENDENCE_NOTICE,
@@ -103,6 +104,8 @@ export default function Home() {
       <div className="mx-auto w-full max-w-3xl">
         <HomeFilterCard papers={visiblePapers} />
       </div>
+
+      <RecentlyViewedStrip papers={visiblePapers} />
 
       <div className="flex flex-wrap items-center justify-center gap-2.5">
         <Link

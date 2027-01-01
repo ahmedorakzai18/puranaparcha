@@ -59,6 +59,7 @@ import {
   type PathFilterInput,
 } from "@/lib/paper-routes";
 import { PAGE_SIZE, scorePaperForQuery, type SearchSort } from "@/lib/search";
+import { useStudyPreferences } from "@/lib/study-preferences";
 
 type PapersBrowserProps = {
   papers?: readonly PublicPaper[];
@@ -127,6 +128,13 @@ export default function PapersBrowser({
     null,
   );
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const {
+    preferences,
+    isHydrated: prefsHydrated,
+    hasPreferences,
+    savePreferences,
+    clearPreferences,
+  } = useStudyPreferences();
 
   const visiblePapers = useMemo(
     () => getVisiblePapers(papers ?? SAMPLE_PAPERS),
@@ -793,12 +801,16 @@ export default function PapersBrowser({
           <select
             id={deptSelectId}
             value={state.department ?? ""}
-            onChange={(event) =>
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value) {
+                savePreferences({ department: value });
+              }
               replaceWithPatch({
-                department: event.target.value || null,
+                department: value || null,
                 page: 1,
-              })
-            }
+              });
+            }}
             className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-10"
           >
             <option value="">All departments</option>
@@ -842,12 +854,16 @@ export default function PapersBrowser({
           <select
             id={semesterSelectId}
             value={state.semester ?? ""}
-            onChange={(event) =>
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value) {
+                savePreferences({ semester: value });
+              }
               replaceWithPatch({
-                semester: event.target.value || null,
+                semester: value || null,
                 page: 1,
-              })
-            }
+              });
+            }}
             className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-10"
           >
             <option value="">All semesters</option>
@@ -1573,6 +1589,50 @@ export default function PapersBrowser({
           {filterRail}
 
           <div className="flex min-w-0 flex-col gap-5">
+            {prefsHydrated &&
+              hasPreferences &&
+              !state.department &&
+              !state.semester && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border border-rule bg-surface-subtle px-3.5 py-2 text-xs">
+                  <span className="min-w-0 break-words text-ink-secondary">
+                    Remembered:{" "}
+                    <span className="font-medium text-ink">
+                      {[
+                        preferences.department
+                          ? (getDepartmentBySlug(preferences.department)?.name ??
+                            preferences.department)
+                          : null,
+                        preferences.semester,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        replaceWithPatch({
+                          department: preferences.department ?? state.department,
+                          semester: preferences.semester ?? state.semester,
+                          page: 1,
+                        })
+                      }
+                      className="inline-flex min-h-8 items-center rounded-control border border-rule-strong bg-surface px-2.5 font-medium text-ink motion-safe:transition-colors hover:border-ink"
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearPreferences}
+                      className="inline-flex min-h-8 items-center px-1.5 font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 motion-safe:transition-colors hover:text-ink hover:decoration-ink"
+                    >
+                      Forget
+                    </button>
+                  </div>
+                </div>
+              )}
+
             {chipsSection}
 
             {/* Department discovery links (only catalog-supported collections, no large empty grid) */}

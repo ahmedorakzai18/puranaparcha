@@ -48,7 +48,7 @@ export default function PrivacyPage() {
             Browser local storage on your device
           </h2>
           <p>
-            The site stores two small preferences directly in your browser&apos;s
+            The site stores small preferences directly in your browser&apos;s
             local storage on this device. They are not sent to a user database:
           </p>
           <ul className="list-disc space-y-1.5 pl-5">
@@ -68,10 +68,24 @@ export default function PrivacyPage() {
               : stores the IDs of listings you save to{" "}
               <span className="text-ink">Saved on this device</span>.
             </li>
+            <li>
+              <code className="font-mono text-xs text-ink">
+                purana-parcha-recently-viewed
+              </code>
+              : stores up to 8 recently opened paper IDs so you can jump back to
+              them on this device.
+            </li>
+            <li>
+              <code className="font-mono text-xs text-ink">
+                purana-parcha-preferences
+              </code>
+              : remembers your last selected department and semester as a quick
+              filter shortcut on this device.
+            </li>
           </ul>
           <p>
-            Clearing your browser&apos;s site data removes both values from your
-            device.
+            Clearing your browser&apos;s site data removes these values from
+            your device.
           </p>
         </section>
 

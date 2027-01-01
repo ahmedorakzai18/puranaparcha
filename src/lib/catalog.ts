@@ -528,7 +528,12 @@ export function formatPaperFileMeta(paper: {
   return parts.join(" · ");
 }
 
-export type RelatedPaperGroup = "same-subject-exam" | "same-subject" | "other-department" | "same-semester";
+export type RelatedPaperGroup =
+  | "same-subject-exam"
+  | "same-subject"
+  | "other-department"
+  | "same-semester"
+  | "same-department";
 
 export type RelatedPaperItem = {
   paper: SamplePaper;
@@ -542,6 +547,7 @@ export type RelatedPaperItem = {
  * 2. Same dept + subject, different exam
  * 3. Same subject in another department (matched by courseCode or courseSlug)
  * 4. Same dept + semester, different subject (marked isBroader: true)
+ * 5. Same dept, different subject and semester (marked isBroader: true)
  *
  * Excludes current paper, withdrawn papers, and duplicates. Within each tier,
  * prefers Real over Sample, then newest year, then deterministic course/ID order.
@@ -583,6 +589,7 @@ export function getRelatedPapers(
   const tier2: SamplePaper[] = [];
   const tier3: SamplePaper[] = [];
   const tier4: SamplePaper[] = [];
+  const tier5: SamplePaper[] = [];
 
   const currentSemester = formatSemester(currentPaper.semester);
   const hasRecordedSemester = Boolean(
@@ -607,6 +614,8 @@ export function getRelatedPapers(
       formatSemester(candidate.semester) === currentSemester
     ) {
       tier4.push(candidate);
+    } else if (isSameDept && !isSameSubj) {
+      tier5.push(candidate);
     }
   }
 
@@ -619,6 +628,7 @@ export function getRelatedPapers(
     { reason: "same-subject", isBroader: false, items: sortTier(tier2) },
     { reason: "other-department", isBroader: false, items: sortTier(tier3) },
     { reason: "same-semester", isBroader: true, items: sortTier(tier4) },
+    { reason: "same-department", isBroader: true, items: sortTier(tier5) },
   ];
 
   const results: RelatedPaperItem[] = [];

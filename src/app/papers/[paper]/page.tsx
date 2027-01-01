@@ -551,9 +551,11 @@ export default async function PaperDetailPage({
                   showDepartment={entry.reason === "other-department"}
                   showExamAndYear
                   broaderLabel={
-                    entry.isBroader
+                    entry.reason === "same-semester"
                       ? `Same semester (${semesterLabel})`
-                      : undefined
+                      : entry.reason === "same-department"
+                        ? `Same department (${departmentName})`
+                        : undefined
                   }
                 />
               ))}

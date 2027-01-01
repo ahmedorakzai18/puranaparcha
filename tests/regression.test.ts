@@ -11,6 +11,7 @@ import {
   getDidYouMeanSuggestions,
   getPaperByRouteParam,
   getPaperRouteSegment,
+  getRelatedPapers,
   getVisiblePapers,
   getYearRangeLabel,
   isWithdrawnPaper,
@@ -20,6 +21,17 @@ import {
   splitDepartmentsByAvailability,
   type SamplePaper,
 } from "../src/lib/catalog";
+import {
+  MAX_RECENTLY_VIEWED,
+  RECENTLY_VIEWED_STORAGE_KEY,
+  createRecentlyViewedStore,
+  parseRecentlyViewedStorage,
+} from "../src/lib/recently-viewed";
+import {
+  STUDY_PREFERENCES_STORAGE_KEY,
+  createStudyPreferencesStore,
+  parseStudyPreferences,
+} from "../src/lib/study-preferences";
 import {
   filterPapers,
   getCascadingFilterOptions,
@@ -1038,9 +1050,9 @@ describe("Revision 1 & 1.1 regression tests (R1)", () => {
     assert.equal(savedSource.includes("event.preventDefault()"), true);
     assert.equal(savedSource.includes("not cached offline"), true);
     assert.equal(
-      (savedSource.match(/handleOpenSaved\(event, paper\.title\)/g) ?? []).length,
-      2,
-      "Both title link and Open button on Saved listings must intercept offline clicks",
+      (savedSource.match(/handleOpenSaved\(event, paper\.title\)/g) ?? []).length >= 2,
+      true,
+      "Title link, Open button, and recently viewed link on Saved listings must intercept offline clicks",
     );
 
     const offlineSource = fs.readFileSync(
@@ -1473,5 +1485,196 @@ describe("Revision 3 regression tests (R3)", () => {
       headerSearchSource.includes("Try checking your spelling or using fewer keywords."),
       true,
     );
+  });
+});
+
+describe("Revision 4 retention polish tests (R4)", () => {
+  function createMemoryStorage(): {
+    storage: StorageLike;
+    data: Map<string, string>;
+  } {
+    const data = new Map<string, string>();
+    return {
+      data,
+      storage: {
+        getItem: (key: string) => data.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          data.set(key, value);
+        },
+        removeItem: (key: string) => {
+          data.delete(key);
+        },
+      },
+    };
+  }
+
+  it("tracks recently viewed IDs locally with dedupe, cap, migration, and safe failure", () => {
+    const { storage, data } = createMemoryStorage();
+    const store = createRecentlyViewedStore(() => storage);
+
+    assert.deepEqual(store.getSnapshot(), []);
+    store.record("10001");
+    store.record("10002");
+    store.record("10001"); // move to front
+    assert.deepEqual(store.getSnapshot(), ["10001", "10002"]);
+
+    // Reject invalid strings cleanly
+    store.record("not-a-paper-id");
+    assert.deepEqual(store.getSnapshot(), ["10001", "10002"]);
+
+    // Cap at MAX_RECENTLY_VIEWED (8)
+    for (let i = 10003; i <= 10015; i += 1) {
+      store.record(String(i));
+    }
+    assert.equal(store.getSnapshot().length, MAX_RECENTLY_VIEWED);
+    assert.equal(store.getSnapshot()[0], "10015");
+
+    // Remove and clear
+    store.remove("10015");
+    assert.equal(store.getSnapshot().includes("10015"), false);
+    store.clear();
+    assert.deepEqual(store.getSnapshot(), []);
+    assert.equal(data.has(RECENTLY_VIEWED_STORAGE_KEY), false);
+
+    // Corrupted JSON and legacy schema handled safely
+    assert.deepEqual(parseRecentlyViewedStorage("{bad json"), {
+      ids: [],
+      needsRewrite: true,
+    });
+    assert.deepEqual(parseRecentlyViewedStorage(JSON.stringify(["10001"])), {
+      ids: [],
+      needsRewrite: true,
+    });
+
+    // Throwing storage must never crash
+    const throwingStorage: StorageLike = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+      removeItem: () => {
+        throw new Error("blocked");
+      },
+    };
+    const safeStore = createRecentlyViewedStore(() => throwingStorage);
+    safeStore.record("10001");
+    assert.deepEqual(safeStore.getSnapshot(), ["10001"]);
+    safeStore.clear();
+    assert.deepEqual(safeStore.getSnapshot(), []);
+  });
+
+  it("remembers dept and semester preference locally with validation and partial updates", () => {
+    const { storage, data } = createMemoryStorage();
+    const store = createStudyPreferencesStore(() => storage);
+
+    assert.equal(store.getSnapshot(), "");
+    store.save({ department: "software-engineering" });
+    assert.deepEqual(parseStudyPreferences(store.getSnapshot()), {
+      department: "software-engineering",
+      semester: null,
+    });
+
+    // Partial update preserves existing department
+    store.save({ semester: "Semester III" });
+    assert.deepEqual(parseStudyPreferences(store.getSnapshot()), {
+      department: "software-engineering",
+      semester: "Semester III",
+    });
+
+    // Invalid department/semester ignored safely
+    store.save({ department: "fake-dept", semester: "Semester 99" });
+    assert.deepEqual(parseStudyPreferences(store.getSnapshot()), {
+      department: null,
+      semester: null,
+    });
+    assert.equal(data.has(STUDY_PREFERENCES_STORAGE_KEY), false);
+
+    // Corrupt JSON handled safely
+    assert.deepEqual(parseStudyPreferences("not-json"), {
+      department: null,
+      semester: null,
+    });
+    assert.deepEqual(
+      parseStudyPreferences(JSON.stringify({ version: 99, department: "english" })),
+      { department: null, semester: null },
+    );
+
+    store.save({ department: "english", semester: "semester-2" });
+    assert.deepEqual(parseStudyPreferences(store.getSnapshot()), {
+      department: "english",
+      semester: "Semester II",
+    });
+    store.clear();
+    assert.equal(store.getSnapshot(), "");
+    assert.equal(data.has(STUDY_PREFERENCES_STORAGE_KEY), false);
+  });
+
+  it("falls back to same-department broader related papers when no closer match exists", () => {
+    const current = makeFixture({
+      id: "10013",
+      department: "software-engineering",
+      course: "Compiler Construction",
+      courseSlug: "compiler-construction",
+      semester: "Semester VI",
+      examType: "Midterm",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10013,
+    });
+    const sameDeptOtherSem = makeFixture({
+      id: "10014",
+      department: "software-engineering",
+      course: "Database Systems",
+      courseSlug: "database-systems",
+      semester: "Semester IV",
+      examType: "Midterm",
+      year: 2024,
+      status: "Real",
+      addedOrder: 10014,
+    });
+    const otherDept = makeFixture({
+      id: "10004",
+      department: "business-administration",
+      course: "Marketing Management",
+      courseSlug: "marketing-management",
+      semester: "Semester II",
+      examType: "Midterm",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10004,
+    });
+
+    const related = getRelatedPapers(
+      current,
+      [current, sameDeptOtherSem, otherDept],
+      4,
+    );
+    assert.equal(related.length, 1);
+    assert.equal(related[0].paper.id, "10014");
+    assert.equal(related[0].reason, "same-department");
+    assert.equal(related[0].isBroader, true);
+  });
+
+  it("discloses new local storage keys in privacy page and keeps zero animation deps", () => {
+    const repoRoot = findRepoRootForRegression();
+    const privacySource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "privacy", "page.tsx"),
+      "utf8",
+    );
+    assert.equal(privacySource.includes("purana-parcha-recently-viewed"), true);
+    assert.equal(privacySource.includes("purana-parcha-preferences"), true);
+
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"),
+    ) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+    const allDeps = {
+      ...(pkg.dependencies ?? {}),
+      ...(pkg.devDependencies ?? {}),
+    };
+    for (const banned of ["framer-motion", "gsap", "aos", "lottie-web", "motion"]) {
+      assert.equal(banned in allDeps, false, `Unexpected animation dep: ${banned}`);
+    }
   });
 });

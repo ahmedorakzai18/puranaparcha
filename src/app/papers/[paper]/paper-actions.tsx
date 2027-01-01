@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import SaveButton from "@/components/save-button";
 import { track } from "@/lib/analytics";
+import { recordRecentlyViewedPaper } from "@/lib/recently-viewed";
 import {
   formatFileSizeBytes,
   formatPaperFileMeta,
@@ -92,6 +93,7 @@ export default function PaperActions({ paper }: PaperActionsProps) {
       year,
       status: paperStatus,
     });
+    recordRecentlyViewedPaper(paperId);
     return () => {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);

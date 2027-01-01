@@ -10,7 +10,12 @@ import {
   useSyncExternalStore,
   type KeyboardEvent,
 } from "react";
-import { type ExamType, type PublicPaper } from "@/lib/catalog";
+import {
+  getDepartmentBySlug,
+  type ExamType,
+  type PublicPaper,
+} from "@/lib/catalog";
+import { useStudyPreferences } from "@/lib/study-preferences";
 import {
   getCascadingFilterOptions,
   getMatchSummary,
@@ -88,6 +93,13 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
     () => parseHomeFilterSelection(storedRaw),
     [storedRaw],
   );
+  const {
+    preferences,
+    isHydrated: prefsHydrated,
+    hasPreferences,
+    savePreferences,
+    clearPreferences,
+  } = useStudyPreferences();
 
   // null means "show selected subject label"; non-null means user is actively typing.
   const [subjectInput, setSubjectInput] = useState<string | null>(null);
@@ -207,6 +219,9 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   }
 
   function handleDepartmentChange(value: string) {
+    if (value) {
+      savePreferences({ department: value });
+    }
     const next = pruneIncompatible(
       { ...selection, department: value || null },
       "department",
@@ -216,6 +231,9 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   }
 
   function handleSemesterChange(value: string) {
+    if (value) {
+      savePreferences({ semester: value });
+    }
     const next = pruneIncompatible(
       { ...selection, semester: value || null },
       "semester",
@@ -223,6 +241,37 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
     );
     updateSelection(next);
   }
+
+  function handleApplyPreference() {
+    const nextBase: FilterSelection = {
+      ...selection,
+      department: preferences.department ?? selection.department,
+      semester: preferences.semester ?? selection.semester,
+    };
+    const next = preferences.department
+      ? pruneIncompatible(nextBase, "department", papers)
+      : pruneIncompatible(nextBase, "semester", papers);
+    updateSelection(next);
+  }
+
+  const rememberedLabel = useMemo(() => {
+    const parts: string[] = [];
+    if (preferences.department) {
+      parts.push(
+        getDepartmentBySlug(preferences.department)?.name ??
+          preferences.department,
+      );
+    }
+    if (preferences.semester) {
+      parts.push(preferences.semester);
+    }
+    return parts.join(" · ");
+  }, [preferences.department, preferences.semester]);
+
+  const preferenceAlreadyApplied =
+    (!preferences.department ||
+      selection.department === preferences.department) &&
+    (!preferences.semester || selection.semester === preferences.semester);
 
   function handleSelectSubject(slug: string) {
     const autoFill = getSubjectAutoFill(slug, papers);
@@ -830,6 +879,33 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
             </div>
           </div>
         </div>
+
+        {prefsHydrated && hasPreferences && rememberedLabel && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border border-rule bg-surface-subtle px-3 py-2 text-xs">
+            <span className="min-w-0 break-words text-ink-secondary">
+              Remembered:{" "}
+              <span className="font-medium text-ink">{rememberedLabel}</span>
+            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              {!preferenceAlreadyApplied && (
+                <button
+                  type="button"
+                  onClick={handleApplyPreference}
+                  className="inline-flex min-h-8 items-center rounded-control border border-rule-strong bg-surface px-2.5 font-medium text-ink motion-safe:transition-colors hover:border-ink"
+                >
+                  Apply
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={clearPreferences}
+                className="inline-flex min-h-8 items-center px-1.5 font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 motion-safe:transition-colors hover:text-ink hover:decoration-ink"
+              >
+                Forget
+              </button>
+            </div>
+          </div>
+        )}
 
         <p className="border-t border-rule pt-2.5 text-xs leading-relaxed text-ink-muted">
           Paper or subject missing?{" "}
