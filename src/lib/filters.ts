@@ -65,6 +65,7 @@ export type FilterMatchSummary = {
 export type SubjectLookupResult = {
   subject: Subject;
   exactCodeMatch: boolean;
+  exactAliasMatch: boolean;
   score: number;
   count: number;
   /** Set only when the subject maps unambiguously to a single {department, semester}. */
@@ -333,6 +334,7 @@ export function lookupSubjects(
     return subjects.map((subject) => ({
       subject,
       exactCodeMatch: false,
+      exactAliasMatch: false,
       score: 0,
       count: visiblePapers.filter((p) =>
         matchesSubjectValue(p, subject.normalizedCourseCode ?? subject.slug),
@@ -353,6 +355,7 @@ export function lookupSubjects(
     results.push({
       subject,
       exactCodeMatch: scored.exactCode,
+      exactAliasMatch: scored.exactAlias,
       score: scored.score,
       count,
       autoFill: subject.offerings.length === 1 ? subject.offerings[0] : null,
@@ -363,7 +366,13 @@ export function lookupSubjects(
     if (a.exactCodeMatch !== b.exactCodeMatch) {
       return a.exactCodeMatch ? -1 : 1;
     }
+    if (a.exactAliasMatch !== b.exactAliasMatch) {
+      return a.exactAliasMatch ? -1 : 1;
+    }
     if (b.score !== a.score) return b.score - a.score;
+    const aHas = a.count > 0 ? 1 : 0;
+    const bHas = b.count > 0 ? 1 : 0;
+    if (aHas !== bHas) return bHas - aHas;
     return a.subject.name.localeCompare(b.subject.name);
   });
 }

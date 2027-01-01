@@ -1072,11 +1072,17 @@ export default function SearchClient({ papers }: SearchClientProps) {
                       ? `Only ${formatAvailabilitySummary(archiveCounts)} ${archiveCounts.sample === 1 ? "is" : "are"} available.`
                       : archiveCounts.visible === 0
                         ? "No listings are available yet."
-                        : `${filters.q ? "Try checking your spelling or using fewer keywords. " : ""}The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
-                            archiveCounts.real === 0
-                              ? " No real paper files are attached yet."
-                              : ""
-                          }`}
+                        : filters.q && result.blockingSuggestions.length > 0
+                          ? `No papers matched "${filters.q}" with the active filters. Remove a filter below to see matching listings. The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
+                              archiveCounts.real === 0
+                                ? " No real paper files are attached yet."
+                                : ""
+                            }`
+                          : `${filters.q ? "Try checking your spelling or using fewer keywords. " : ""}The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
+                              archiveCounts.real === 0
+                                ? " No real paper files are attached yet."
+                                : ""
+                            }`}
                 </p>
               </div>
 

@@ -37,6 +37,7 @@ import {
 } from "./filters";
 import {
   PAGE_SIZE,
+  comparePapersBySearchRank,
   scorePaperForQuery,
   type SearchSort,
 } from "./search";
@@ -373,6 +374,8 @@ export function applyResultsFilterAndSort(
 
   const baseMatched = filterPapers(toFilterSelection(state), papers);
   const scores = new Map<string, number>();
+  const exactCodeIds = new Set<string>();
+  const exactAliasIds = new Set<string>();
   let matched: SamplePaper[];
 
   if (!state.q) {
@@ -383,34 +386,23 @@ export function applyResultsFilterAndSort(
       const res = scorePaperForQuery(paper, state.q);
       if (res.matched) {
         scores.set(paper.id, res.score);
+        if (res.exactCode) exactCodeIds.add(paper.id);
+        if (res.exactAlias) exactAliasIds.add(paper.id);
         matched.push(paper);
       }
     }
   }
 
   const sorted = [...matched];
-  sorted.sort((a, b) => {
-    if (state.sort === "best" && state.q) {
-      const diff = (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0);
-      if (diff !== 0) return diff;
-    }
-
-    if (state.sort === "course") {
-      const byCourse = a.course.localeCompare(b.course);
-      if (byCourse !== 0) return byCourse;
-      if (b.year !== a.year) return b.year - a.year;
-      return a.examType.localeCompare(b.examType);
-    }
-
-    if (state.sort === "recent") {
-      return b.addedOrder - a.addedOrder;
-    }
-
-    if (b.year !== a.year) return b.year - a.year;
-    const byCourse = a.course.localeCompare(b.course);
-    if (byCourse !== 0) return byCourse;
-    return a.examType.localeCompare(b.examType);
-  });
+  sorted.sort((a, b) =>
+    comparePapersBySearchRank(a, b, {
+      query: state.q,
+      scores,
+      exactCodeIds,
+      exactAliasIds,
+      sort: state.sort,
+    }),
+  );
 
   return { matched, sorted, scores };
 }
@@ -1087,8 +1079,11 @@ export function analyzeZeroResults(
     };
   }
 
+  const trimmedQuery = state.q.trim();
   let heading: string;
-  if (subjectExamLabel) {
+  if (trimmedQuery) {
+    heading = `No papers found for "${trimmedQuery}"`;
+  } else if (subjectExamLabel) {
     heading = `No ${subjectExamLabel} listings match your selected filters`;
   } else if (isSampleFiltered) {
     heading = "No sample listings match your selected filters";
@@ -1098,9 +1093,11 @@ export function analyzeZeroResults(
 
   const filterGuidance = yearSentence
     ? yearSentence
-    : onlyYearNarrowed
-      ? `No records are listed for ${state.year}.`
-      : "Try removing a filter to broaden your results.";
+    : trimmedQuery
+      ? "Try checking your spelling, using fewer keywords, or removing a filter to broaden your results."
+      : onlyYearNarrowed
+        ? `No records are listed for ${state.year}.`
+        : "Try removing a filter to broaden your results.";
 
   const contextLine = `${departmentName ? `${departmentName} · ` : ""}${formatAvailabilitySummary(baseCounts)}${
     baseYearRange ? ` (${baseYearRange})` : ""

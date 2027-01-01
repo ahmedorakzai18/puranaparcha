@@ -36,6 +36,8 @@ import {
   type StorageLike,
 } from "../src/lib/home-filter-store";
 import {
+  analyzeZeroResults,
+  applyResultsFilterAndSort,
   buildNormalizedPageUrl,
   buildPatchedResultsUrl,
   buildResultsUrl,
@@ -50,6 +52,7 @@ import {
   getAutocompleteSuggestions,
   parseSearchFilters,
   runSearch,
+  scorePaperForQuery,
   suggestCorrectedQuery,
 } from "../src/lib/search";
 
@@ -1206,5 +1209,269 @@ describe("Revision 2 regression tests (R2)", () => {
     assert.equal(searchPageSource.includes("animate-pulse"), true);
     assert.equal(searchPageSource.includes("lg:grid-cols-[280px_minmax(0,1fr)]"), true);
     assert.equal(searchPageSource.includes("or status"), false);
+  });
+});
+
+describe("Revision 3 regression tests (R3)", () => {
+  const osFixture = [
+    makeFixture({
+      id: "10002",
+      title: "Operating Systems Lab Midterm 2026",
+      course: "Operating Systems Lab",
+      courseAliases: ["os lab", "osl"],
+      department: "software-engineering",
+      semester: "Semester III",
+      examType: "Midterm",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10002,
+      topics: [],
+    }),
+    makeFixture({
+      id: "10003",
+      title: "Expository Writing Midterm 2025",
+      course: "Expository Writing",
+      courseAliases: ["ew"],
+      department: "english",
+      semester: "Semester II",
+      examType: "Midterm",
+      year: 2025,
+      status: "Real",
+      addedOrder: 10003,
+      topics: [],
+    }),
+    makeFixture({
+      id: "10012",
+      title: "Operating Systems Final 2026",
+      course: "Operating Systems",
+      courseAliases: ["os"],
+      department: "software-engineering",
+      semester: "Semester III",
+      examType: "Final",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10012,
+      topics: [],
+    }),
+    makeFixture({
+      id: "10014",
+      title: "Database Systems Midterm 2024",
+      course: "Database Systems",
+      courseAliases: ["db", "dbms", "database"],
+      department: "software-engineering",
+      semester: "Semester IV",
+      examType: "Midterm",
+      year: 2024,
+      status: "Real",
+      addedOrder: 10014,
+      topics: [],
+    }),
+    makeFixture({
+      id: "10008",
+      title: "Software Engineering Midterm 2026",
+      course: "Software Engineering",
+      courseAliases: ["se"],
+      department: "data-science",
+      semester: "Semester IV",
+      examType: "Midterm",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10008,
+      topics: [],
+    }),
+    makeFixture({
+      id: "10001",
+      title: "Multivariable Calculus Midterm 2026",
+      course: "Multivariable Calculus",
+      courseAliases: ["mvc", "calculus", "calc 3", "cal 3"],
+      department: "software-engineering",
+      semester: "Semester III",
+      examType: "Midterm",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10001,
+      topics: [],
+    }),
+  ];
+
+  it("ranks exact alias OS first consistently across /search, /papers, autocomplete, and lookupSubjects", () => {
+    const searchRes = runSearch(
+      parseSearchFilters(new URLSearchParams("q=os")),
+      osFixture,
+    );
+    assert.deepEqual(
+      searchRes.items.map((p) => p.id),
+      ["10012", "10002"],
+      "Exact alias Operating Systems must rank ahead of OS Lab and exclude Expository Writing",
+    );
+    assert.equal(searchRes.matchingDepartments.length, 0);
+
+    const parsedPapers = parseResultsRoute(
+      {},
+      new URLSearchParams("q=os&sort=best"),
+      osFixture,
+    );
+    const papersSorted = applyResultsFilterAndSort(
+      parsedPapers.state,
+      osFixture,
+      parsedPapers.invalidQueryFilters,
+    ).sorted;
+    assert.deepEqual(
+      papersSorted.map((p) => p.id),
+      searchRes.items.map((p) => p.id),
+      "/papers and /search must share identical best-match ranking",
+    );
+
+    const ac = getAutocompleteSuggestions("os", { papers: osFixture });
+    const paperGroup = ac.groups.find((g) => g.key === "papers");
+    const courseGroup = ac.groups.find((g) => g.key === "courses");
+    assert.ok(paperGroup && courseGroup);
+    assert.deepEqual(
+      paperGroup.items.map((item) => item.label),
+      ["Operating Systems Final 2026", "Operating Systems Lab Midterm 2026"],
+    );
+    assert.deepEqual(
+      courseGroup.items.map((item) => item.label),
+      ["Operating Systems", "Operating Systems Lab"],
+    );
+    assert.equal(
+      ac.groups.some((g) => g.key === "departments"),
+      false,
+      "Hospitality & Tourism must not match short query 'os'",
+    );
+
+    const subjectMatches = lookupSubjects("os", osFixture);
+    assert.equal(subjectMatches.length, 2);
+    assert.equal(subjectMatches[0].subject.name, "Operating Systems");
+    assert.equal(subjectMatches[0].exactAliasMatch, true);
+    assert.equal(subjectMatches[1].subject.name, "Operating Systems Lab");
+    assert.equal(subjectMatches[1].exactAliasMatch, false);
+  });
+
+  it("prevents 2-char alias 'se' from matching unrelated papers via 'semester'", () => {
+    const seSearch = runSearch(
+      parseSearchFilters(new URLSearchParams("q=se")),
+      osFixture,
+    );
+    assert.equal(seSearch.items[0]?.id, "10008");
+    assert.equal(
+      seSearch.items.some((p) => p.department === "english"),
+      false,
+      "Short query 'se' must not match unrelated departments via 'semester'",
+    );
+    assert.equal(scorePaperForQuery(osFixture[1], "se").matched, false);
+  });
+
+  it("demotes empty departments and empty quick choices below populated items", () => {
+    const acEmpty = getAutocompleteSuggestions("", { papers: osFixture });
+    const quick = acEmpty.groups.find((g) => g.key === "quick");
+    assert.ok(quick && quick.items.length > 0);
+
+    const firstEmptyIdx = quick.items.findIndex(
+      (item) => item.meta === "0 papers",
+    );
+    const lastPopulatedIdx = quick.items.reduce(
+      (last, item, idx) => (item.meta !== "0 papers" ? idx : last),
+      -1,
+    );
+    assert.ok(lastPopulatedIdx >= 0);
+    if (firstEmptyIdx !== -1) {
+      assert.equal(
+        lastPopulatedIdx < firstEmptyIdx,
+        true,
+        "Populated quick choices must appear before empty choices",
+      );
+    }
+
+    const searchDepts = runSearch(
+      parseSearchFilters(new URLSearchParams("q=science")),
+      osFixture,
+    ).matchingDepartments;
+    assert.equal(searchDepts[0]?.slug, "data-science");
+    assert.equal(
+      searchDepts.findIndex((d) => d.slug === "computer-science") > 0,
+      true,
+    );
+  });
+
+  it("recovers typos including glued 'oslab' without mutating filters.q", () => {
+    assert.equal(suggestCorrectedQuery("oslab", osFixture), "os lab");
+    assert.equal(suggestCorrectedQuery("databse", osFixture), "database");
+    assert.equal(
+      suggestCorrectedQuery("operatng systems", osFixture),
+      "operating systems",
+    );
+
+    // Compact match finds OS Lab directly for glued "oslab" without rewriting filters.q
+    const gluedRes = runSearch(
+      parseSearchFilters(new URLSearchParams("q=oslab")),
+      osFixture,
+    );
+    assert.equal(gluedRes.filters.q, "oslab");
+    assert.equal(gluedRes.appliedCorrection, null);
+    assert.equal(gluedRes.items[0]?.id, "10002");
+
+    // True typo triggers explicit appliedCorrection without mutating filters.q
+    const typoRes = runSearch(
+      parseSearchFilters(new URLSearchParams("q=databse")),
+      osFixture,
+    );
+    assert.equal(typoRes.filters.q, "databse");
+    assert.equal(typoRes.appliedCorrection, "database");
+    assert.equal(typoRes.items[0]?.id, "10014");
+
+    const multiTypoRes = runSearch(
+      parseSearchFilters(new URLSearchParams("q=operatng systems")),
+      osFixture,
+    );
+    assert.equal(multiTypoRes.filters.q, "operatng systems");
+    assert.equal(multiTypoRes.appliedCorrection, "operating systems");
+    assert.equal(multiTypoRes.items[0]?.id, "10012");
+
+    const ac = getAutocompleteSuggestions("databse", { papers: osFixture });
+    assert.equal(ac.correctedQuery, "database");
+    assert.equal(
+      ac.groups.some((g) => g.key === "papers"),
+      true,
+    );
+
+    assert.equal(
+      getDidYouMeanSuggestions("dbmx", 4, osFixture).includes("dbms"),
+      true,
+    );
+  });
+
+  it("returns query-specific zero-results messages across /papers and /search", () => {
+    const parsed = parseResultsRoute(
+      {},
+      new URLSearchParams("q=nonexistentcourse"),
+      osFixture,
+    );
+    const analysis = analyzeZeroResults(
+      parsed.state,
+      osFixture,
+      parsed.invalidQueryFilters,
+    );
+    assert.equal(analysis.scenario, "filtered-empty");
+    assert.equal(analysis.heading, 'No papers found for "nonexistentcourse"');
+    assert.match(analysis.message, /spelling|fewer keywords/i);
+
+    const repoRoot = findRepoRootForRegression();
+    const searchClientSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "search", "search-client.tsx"),
+      "utf8",
+    );
+    assert.equal(
+      searchClientSource.includes('No papers matched "${filters.q}" with the active filters'),
+      true,
+    );
+    const headerSearchSource = fs.readFileSync(
+      path.join(repoRoot, "src", "components", "header-search-panel.tsx"),
+      "utf8",
+    );
+    assert.equal(
+      headerSearchSource.includes("Try checking your spelling or using fewer keywords."),
+      true,
+    );
   });
 });

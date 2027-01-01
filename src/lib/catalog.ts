@@ -2785,10 +2785,18 @@ export function getDidYouMeanSuggestions(
   for (const dept of DEPARTMENTS) {
     vocabulary.add(dept.name);
   }
+  for (const exam of EXAM_TYPES) {
+    vocabulary.add(exam);
+  }
   for (const course of getCourseNames(visiblePapers)) {
     vocabulary.add(course);
   }
   for (const paper of visiblePapers) {
+    for (const alias of paper.courseAliases) {
+      if (alias.trim().length >= 2) {
+        vocabulary.add(alias);
+      }
+    }
     for (const topic of paper.topics) {
       vocabulary.add(topic);
     }

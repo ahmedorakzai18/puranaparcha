@@ -427,6 +427,176 @@ function compactText(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+function tokenizeWords(value: string): string[] {
+  return value
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+function containsWord(text: string, token: string): boolean {
+  return tokenizeWords(text).includes(token);
+}
+
+function containsWordPrefix(text: string, token: string): boolean {
+  return tokenizeWords(text).some((word) => word.startsWith(token));
+}
+
+function hasTextMatch(
+  text: string,
+  token: string,
+): "exact" | "prefix" | "substring" | null {
+  if (containsWord(text, token)) return "exact";
+  if (token.length >= 3 && containsWordPrefix(text, token)) return "prefix";
+  if (token.length >= 3 && text.toLowerCase().includes(token)) {
+    return "substring";
+  }
+  return null;
+}
+
+export type QueryScoreResult = {
+  matched: boolean;
+  score: number;
+  exactCode: boolean;
+  exactAlias: boolean;
+};
+
+export type DepartmentMatchResult = {
+  matched: boolean;
+  score: number;
+  exactMatch: boolean;
+};
+
+/**
+ * Shared department matcher/scorer for search results and autocomplete.
+ * Exact name/alias matches rank first; 2-char tokens require word/prefix match
+ * so short queries like "os" do not match unrelated words like "hospitality".
+ */
+export function scoreDepartmentForQuery(
+  dept: { name: string; slug: string; aliases: readonly string[] },
+  rawQuery: string,
+): DepartmentMatchResult {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) {
+    return { matched: false, score: 0, exactMatch: false };
+  }
+
+  const nameLower = dept.name.toLowerCase();
+  const slugWords = dept.slug.toLowerCase().replace(/-/g, " ");
+  const aliasesLower = dept.aliases.map((alias) => alias.toLowerCase());
+
+  if (nameLower === query || slugWords === query) {
+    return { matched: true, score: 600, exactMatch: true };
+  }
+  if (aliasesLower.includes(query)) {
+    return { matched: true, score: 550, exactMatch: true };
+  }
+
+  const tokens = tokenizeWords(query);
+  if (tokens.length === 0) {
+    return { matched: false, score: 0, exactMatch: false };
+  }
+
+  let score = 0;
+  let allMatch = true;
+  for (const token of tokens) {
+    if (aliasesLower.includes(token)) {
+      score += 180;
+    } else if (containsWord(nameLower, token) || containsWord(slugWords, token)) {
+      score += 120;
+    } else if (aliasesLower.some((alias) => containsWord(alias, token))) {
+      score += 110;
+    } else if (
+      containsWordPrefix(nameLower, token) ||
+      containsWordPrefix(slugWords, token)
+    ) {
+      score += 75;
+    } else if (aliasesLower.some((alias) => containsWordPrefix(alias, token))) {
+      score += 70;
+    } else if (
+      token.length >= 3 &&
+      (nameLower.includes(token) ||
+        slugWords.includes(token) ||
+        aliasesLower.some((alias) => alias.includes(token)))
+    ) {
+      score += 20;
+    } else {
+      allMatch = false;
+      break;
+    }
+  }
+
+  if (!allMatch) {
+    const compactQ = compactText(query);
+    if (compactQ.length >= 3) {
+      const compactDept = compactText(
+        [dept.name, dept.slug, ...dept.aliases].join(" "),
+      );
+      if (compactDept.includes(compactQ)) {
+        return { matched: true, score: 40, exactMatch: false };
+      }
+    }
+    return { matched: false, score: 0, exactMatch: false };
+  }
+
+  if (nameLower.includes(query)) {
+    score += 30;
+  }
+  return { matched: true, score, exactMatch: false };
+}
+
+/**
+ * Shared deterministic comparator used across /search, /papers, and autocomplete
+ * so ranking never drifts between surfaces.
+ */
+export function comparePapersBySearchRank(
+  a: SamplePaper,
+  b: SamplePaper,
+  options: {
+    query: string;
+    scores: ReadonlyMap<string, number>;
+    exactCodeIds?: ReadonlySet<string>;
+    exactAliasIds?: ReadonlySet<string>;
+    sort: SearchSort;
+  },
+): number {
+  const { query, scores, exactCodeIds, exactAliasIds, sort } = options;
+  const aExactCode = exactCodeIds?.has(a.id) ? 1 : 0;
+  const bExactCode = exactCodeIds?.has(b.id) ? 1 : 0;
+  if (aExactCode !== bExactCode) return bExactCode - aExactCode;
+
+  if (sort === "best" && query) {
+    const aExactAlias = exactAliasIds?.has(a.id) ? 1 : 0;
+    const bExactAlias = exactAliasIds?.has(b.id) ? 1 : 0;
+    if (aExactAlias !== bExactAlias) return bExactAlias - aExactAlias;
+
+    const diff = (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0);
+    if (diff !== 0) return diff;
+  }
+
+  if (sort === "course") {
+    const byCourse = a.course.localeCompare(b.course);
+    if (byCourse !== 0) return byCourse;
+    if (b.year !== a.year) return b.year - a.year;
+    const byExam = a.examType.localeCompare(b.examType);
+    if (byExam !== 0) return byExam;
+    return a.id.localeCompare(b.id);
+  }
+
+  if (sort === "recent") {
+    const byAdded = b.addedOrder - a.addedOrder;
+    if (byAdded !== 0) return byAdded;
+    return a.id.localeCompare(b.id);
+  }
+
+  if (b.year !== a.year) return b.year - a.year;
+  const byCourse = a.course.localeCompare(b.course);
+  if (byCourse !== 0) return byCourse;
+  const byExam = a.examType.localeCompare(b.examType);
+  if (byExam !== 0) return byExam;
+  return a.id.localeCompare(b.id);
+}
+
 function buildSearchVocabulary(
   papers: readonly SamplePaper[] = SAMPLE_PAPERS,
 ): Set<string> {
@@ -469,10 +639,11 @@ const CATALOG_WORDS = buildSearchVocabulary(SAMPLE_PAPERS);
 const CATALOG_WORD_LIST = Array.from(CATALOG_WORDS);
 
 function splitGluedWord(token: string, vocab: Set<string>): string | null {
-  if (token.length < 6) return null;
-  for (let i = 3; i <= token.length - 3; i += 1) {
+  if (token.length < 5) return null;
+  for (let i = 2; i <= token.length - 2; i += 1) {
     const left = token.slice(0, i);
     const right = token.slice(i);
+    if (left.length < 3 && right.length < 3) continue;
     if (vocab.has(left) && vocab.has(right)) {
       return `${left} ${right}`;
     }
@@ -573,10 +744,10 @@ export function suggestCorrectedQuery(
 export function scoreSubjectForQuery(
   subject: Pick<Subject, "name" | "courseCode" | "normalizedCourseCode" | "aliases">,
   rawQuery: string,
-): { matched: boolean; score: number; exactCode: boolean } {
+): QueryScoreResult {
   const query = rawQuery.trim().toLowerCase();
   if (!query) {
-    return { matched: true, score: 0, exactCode: false };
+    return { matched: true, score: 0, exactCode: false, exactAlias: false };
   }
 
   const normalizedQueryCode = normalizeCourseCode(query);
@@ -585,15 +756,18 @@ export function scoreSubjectForQuery(
     subject.normalizedCourseCode &&
     normalizedQueryCode === subject.normalizedCourseCode
   ) {
-    return { matched: true, score: 1000, exactCode: true };
+    return { matched: true, score: 1000, exactCode: true, exactAlias: false };
   }
 
   const nameLower = subject.name.toLowerCase();
   const codeLower = subject.courseCode?.toLowerCase() ?? "";
   const aliasesLower = subject.aliases.map((a) => a.toLowerCase());
 
-  if (nameLower === query || aliasesLower.includes(query)) {
-    return { matched: true, score: 500, exactCode: false };
+  if (nameLower === query) {
+    return { matched: true, score: 600, exactCode: false, exactAlias: false };
+  }
+  if (aliasesLower.includes(query)) {
+    return { matched: true, score: 550, exactCode: false, exactAlias: true };
   }
 
   let score = 0;
@@ -608,15 +782,29 @@ export function scoreSubjectForQuery(
       tokenCode === subject.normalizedCourseCode
     ) {
       score += 400;
-    } else if (nameLower.includes(token)) {
-      score += 60;
-    } else if (aliasesLower.some((alias) => alias === token || alias.includes(token))) {
-      score += 55;
+      continue;
+    }
+
+    if (aliasesLower.includes(token)) {
+      score += 180;
+    } else if (aliasesLower.some((alias) => containsWord(alias, token))) {
+      score += 120;
+    } else if (containsWord(nameLower, token)) {
+      score += 100;
+    } else if (containsWordPrefix(nameLower, token)) {
+      score += 75;
+    } else if (aliasesLower.some((alias) => containsWordPrefix(alias, token))) {
+      score += 70;
     } else if (
       codeLower.includes(token) ||
       (tokenCode !== null && (subject.normalizedCourseCode?.includes(tokenCode) ?? false))
     ) {
-      score += 50;
+      score += 55;
+    } else if (
+      token.length >= 3 &&
+      (nameLower.includes(token) || aliasesLower.some((alias) => alias.includes(token)))
+    ) {
+      score += 20;
     } else {
       allTokensMatch = false;
       break;
@@ -630,25 +818,27 @@ export function scoreSubjectForQuery(
         [subject.name, subject.courseCode ?? "", ...subject.aliases].join(" "),
       );
       if (compactSubject.includes(compactQ)) {
-        return { matched: true, score: 45, exactCode: false };
+        return { matched: true, score: 45, exactCode: false, exactAlias: false };
       }
     }
-    return { matched: false, score: 0, exactCode: false };
+    return { matched: false, score: 0, exactCode: false, exactAlias: false };
   }
 
-  if (nameLower.includes(query)) {
+  if (containsWord(nameLower, query) || aliasesLower.some((a) => containsWord(a, query))) {
     score += 30;
+  } else if (query.length >= 3 && nameLower.includes(query)) {
+    score += 15;
   }
-  return { matched: true, score, exactCode: false };
+  return { matched: true, score, exactCode: false, exactAlias: false };
 }
 
 export function scorePaperForQuery(
   paper: SamplePaper,
   rawQuery: string,
-): { matched: boolean; score: number; exactCode: boolean } {
+): QueryScoreResult {
   const query = rawQuery.trim().toLowerCase();
   if (!query) {
-    return { matched: true, score: 0, exactCode: false };
+    return { matched: true, score: 0, exactCode: false, exactAlias: false };
   }
 
   const normalizedQueryCode = normalizeCourseCode(query);
@@ -664,12 +854,12 @@ export function scorePaperForQuery(
     paper.normalizedCourseCode &&
     normalizedQueryCode === paper.normalizedCourseCode
   ) {
-    return { matched: true, score: 1000, exactCode: true };
+    return { matched: true, score: 1000, exactCode: true, exactAlias: false };
   }
 
   // Exact paper ID match
   if (query === paper.id || query === paper.legacyId.toLowerCase()) {
-    return { matched: true, score: 950, exactCode: true };
+    return { matched: true, score: 950, exactCode: true, exactAlias: false };
   }
 
   const courseLower = paper.course.toLowerCase();
@@ -677,12 +867,11 @@ export function scorePaperForQuery(
   const topicsLower = paper.topics.map((t) => t.toLowerCase());
   const aliasesLower = paper.courseAliases.map((a) => a.toLowerCase());
 
-  if (
-    courseLower === query ||
-    titleLower === query ||
-    aliasesLower.includes(query)
-  ) {
-    return { matched: true, score: 500, exactCode: false };
+  if (courseLower === query || titleLower === query) {
+    return { matched: true, score: 600, exactCode: false, exactAlias: false };
+  }
+  if (aliasesLower.includes(query)) {
+    return { matched: true, score: 550, exactCode: false, exactAlias: true };
   }
 
   const haystack = [
@@ -724,16 +913,38 @@ export function scorePaperForQuery(
       continue;
     }
 
-    if (courseLower.includes(token)) {
-      score += 60;
-    } else if (aliasesLower.some((alias) => alias === token || alias.includes(token))) {
+    if (aliasesLower.includes(token)) {
+      score += 180;
+    } else if (aliasesLower.some((alias) => containsWord(alias, token))) {
+      score += 120;
+    } else if (containsWord(courseLower, token)) {
+      score += 100;
+    } else if (containsWordPrefix(courseLower, token)) {
+      score += 75;
+    } else if (aliasesLower.some((alias) => containsWordPrefix(alias, token))) {
+      score += 70;
+    } else if (hasTextMatch(titleLower, token) === "exact" || hasTextMatch(titleLower, token) === "prefix") {
       score += 55;
-    } else if (titleLower.includes(token)) {
+    } else if (
+      topicsLower.some((topic) => {
+        const match = hasTextMatch(topic, token);
+        return match === "exact" || match === "prefix";
+      })
+    ) {
       score += 45;
-    } else if (topicsLower.some((topic) => topic.includes(token))) {
-      score += 35;
-    } else if (haystack.includes(token)) {
+    } else if (hasTextMatch(haystack, token) === "exact" || hasTextMatch(haystack, token) === "prefix") {
+      score += 25;
+    } else if (
+      token.length >= 3 &&
+      (courseLower.includes(token) || aliasesLower.some((alias) => alias.includes(token)))
+    ) {
       score += 20;
+    } else if (token.length >= 3 && titleLower.includes(token)) {
+      score += 15;
+    } else if (token.length >= 3 && topicsLower.some((topic) => topic.includes(token))) {
+      score += 12;
+    } else if (token.length >= 3 && haystack.includes(token)) {
+      score += 8;
     } else {
       allTokensMatch = false;
       break;
@@ -746,17 +957,22 @@ export function scorePaperForQuery(
     if (compactQ.length >= 3) {
       const compactHaystack = compactText(haystack);
       if (compactHaystack.includes(compactQ)) {
-        return { matched: true, score: 45, exactCode: false };
+        return { matched: true, score: 45, exactCode: false, exactAlias: false };
       }
     }
-    return { matched: false, score: 0, exactCode: false };
+    return { matched: false, score: 0, exactCode: false, exactAlias: false };
   }
 
-  if (haystack.includes(query)) {
+  if (
+    courseLower.includes(query) ||
+    aliasesLower.some((alias) => alias === query || containsWord(alias, query))
+  ) {
     score += 30;
+  } else if (query.length >= 3 && haystack.includes(query)) {
+    score += 15;
   }
 
-  return { matched: true, score, exactCode: false };
+  return { matched: true, score, exactCode: false, exactAlias: false };
 }
 
 function matchesFacetFilters(
@@ -843,12 +1059,16 @@ export function runSearch(
   }
 
   const exactCodeMatchIds = new Set<string>();
+  const exactAliasMatchIds = new Set<string>();
   const scored = new Map<string, number>();
 
   for (const paper of visiblePapers) {
     const result = scorePaperForQuery(paper, effectiveQuery);
     if (result.exactCode && !appliedCorrection) {
       exactCodeMatchIds.add(paper.id);
+    }
+    if (result.exactAlias && !appliedCorrection) {
+      exactAliasMatchIds.add(paper.id);
     }
     scored.set(paper.id, result.score);
   }
@@ -857,32 +1077,15 @@ export function runSearch(
     ? { ...filters, q: effectiveQuery }
     : filters;
 
-  matched.sort((a, b) => {
-    const aExact = exactCodeMatchIds.has(a.id) ? 1 : 0;
-    const bExact = exactCodeMatchIds.has(b.id) ? 1 : 0;
-    if (aExact !== bExact) return bExact - aExact;
-
-    if (filters.sort === "best" && effectiveQuery) {
-      const diff = (scored.get(b.id) ?? 0) - (scored.get(a.id) ?? 0);
-      if (diff !== 0) return diff;
-    }
-
-    if (filters.sort === "course") {
-      const byCourse = a.course.localeCompare(b.course);
-      if (byCourse !== 0) return byCourse;
-      if (b.year !== a.year) return b.year - a.year;
-      return a.examType.localeCompare(b.examType);
-    }
-
-    if (filters.sort === "recent") {
-      return b.addedOrder - a.addedOrder;
-    }
-
-    if (b.year !== a.year) return b.year - a.year;
-    const byCourse = a.course.localeCompare(b.course);
-    if (byCourse !== 0) return byCourse;
-    return a.examType.localeCompare(b.examType);
-  });
+  matched.sort((a, b) =>
+    comparePapersBySearchRank(a, b, {
+      query: effectiveQuery,
+      scores: scored,
+      exactCodeIds: exactCodeMatchIds,
+      exactAliasIds: exactAliasMatchIds,
+      sort: filters.sort,
+    }),
+  );
 
   const total = matched.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -962,19 +1165,28 @@ export function runSearch(
     })),
   };
 
-  const deptSearchLower = hasInvalid ? "" : effectiveQuery.toLowerCase();
-  const deptCompact = hasInvalid ? "" : compactText(effectiveQuery);
-  const matchingDepartments = deptSearchLower
-    ? DEPARTMENTS.filter((dept) => {
-        const text = [dept.name, dept.slug, ...dept.aliases]
-          .join(" ")
-          .toLowerCase();
-        return (
-          text.includes(deptSearchLower) ||
-          (deptCompact.length >= 3 && compactText(text).includes(deptCompact))
-        );
-      })
-    : [];
+  const matchingDepartments =
+    !hasInvalid && effectiveQuery
+      ? DEPARTMENTS.map((dept) => {
+          const match = scoreDepartmentForQuery(dept, effectiveQuery);
+          const count = visiblePapers.filter(
+            (p) => p.department === dept.slug,
+          ).length;
+          return { dept, match, count };
+        })
+          .filter((entry) => entry.match.matched)
+          .sort((a, b) => {
+            const aHas = a.count > 0 ? 1 : 0;
+            const bHas = b.count > 0 ? 1 : 0;
+            if (aHas !== bHas) return bHas - aHas;
+            if (b.match.score !== a.match.score) {
+              return b.match.score - a.match.score;
+            }
+            if (b.count !== a.count) return b.count - a.count;
+            return a.dept.name.localeCompare(b.dept.name);
+          })
+          .map((entry) => entry.dept)
+      : [];
 
   // Blocking filter analysis when zero results
   const blockingSuggestions: BlockingFilterSuggestion[] = [];
@@ -1050,20 +1262,25 @@ export function getAutocompleteSuggestions(
   const trimmed = rawQuery.trim();
 
   if (!trimmed) {
-    const quickItems: AutocompleteItem[] = [];
-    for (const name of QUICK_CHOICE_NAMES) {
+    const quickEntries: Array<{ item: AutocompleteItem; count: number; order: number }> = [];
+    for (let i = 0; i < QUICK_CHOICE_NAMES.length; i += 1) {
+      const name = QUICK_CHOICE_NAMES[i];
       const dept = DEPARTMENTS.find(
         (item) => item.name.toLowerCase() === name.toLowerCase(),
       );
       if (dept) {
         const deptPapers = papersForDept(dept.slug);
-        quickItems.push({
-          id: `${idPrefix}-quick-dept-${dept.slug}`,
-          label: dept.name,
-          meta: formatShortCountLabel(deptPapers),
-          badge: "Department",
-          href: getDepartmentPath(dept.slug),
-          searchQuery: dept.name,
+        quickEntries.push({
+          count: deptPapers.length,
+          order: i,
+          item: {
+            id: `${idPrefix}-quick-dept-${dept.slug}`,
+            label: dept.name,
+            meta: formatShortCountLabel(deptPapers),
+            badge: "Department",
+            href: getDepartmentPath(dept.slug),
+            searchQuery: dept.name,
+          },
         });
         continue;
       }
@@ -1076,16 +1293,28 @@ export function getAutocompleteSuggestions(
             p.department === course.department &&
             p.courseSlug === course.courseSlug,
         );
-        quickItems.push({
-          id: `${idPrefix}-quick-course-${course.courseSlug}`,
-          label: course.course,
-          meta: formatShortCountLabel(coursePapers),
-          badge: "Course",
-          href: getCoursePath(course.department, course.courseSlug),
-          searchQuery: course.course,
+        quickEntries.push({
+          count: coursePapers.length,
+          order: i,
+          item: {
+            id: `${idPrefix}-quick-course-${course.courseSlug}`,
+            label: course.course,
+            meta: formatShortCountLabel(coursePapers),
+            badge: "Course",
+            href: getCoursePath(course.department, course.courseSlug),
+            searchQuery: course.course,
+          },
         });
       }
     }
+    // Demote empty quick choices (0 visible papers) below populated ones.
+    quickEntries.sort((a, b) => {
+      const aHas = a.count > 0 ? 1 : 0;
+      const bHas = b.count > 0 ? 1 : 0;
+      if (aHas !== bHas) return bHas - aHas;
+      return a.order - b.order;
+    });
+    const quickItems = quickEntries.map((entry) => entry.item);
     return {
       groups: [
         { key: "quick", heading: "Popular choices", items: quickItems },
@@ -1099,100 +1328,151 @@ export function getAutocompleteSuggestions(
   function matchForQuery(q: string) {
     const lower = q.toLowerCase();
     const compact = compactText(q);
-    const code = normalizeCourseCode(q);
 
-    const departments: AutocompleteItem[] = DEPARTMENTS.filter((department) => {
-      const text = [department.name, department.slug, ...department.aliases]
-        .join(" ")
-        .toLowerCase();
-      return (
-        text.includes(lower) ||
-        (compact.length >= 3 && compactText(text).includes(compact))
-      );
-    }).map((department) => {
+    const departments: AutocompleteItem[] = DEPARTMENTS.map((department) => {
       const deptPapers = papersForDept(department.slug);
       return {
+        department,
+        match: scoreDepartmentForQuery(department, q),
+        deptPapers,
+      };
+    })
+      .filter((entry) => entry.match.matched)
+      .sort((a, b) => {
+        const aHas = a.deptPapers.length > 0 ? 1 : 0;
+        const bHas = b.deptPapers.length > 0 ? 1 : 0;
+        if (aHas !== bHas) return bHas - aHas;
+        if (b.match.score !== a.match.score) return b.match.score - a.match.score;
+        if (b.deptPapers.length !== a.deptPapers.length) {
+          return b.deptPapers.length - a.deptPapers.length;
+        }
+        return a.department.name.localeCompare(b.department.name);
+      })
+      .map(({ department, deptPapers }) => ({
         id: `${idPrefix}-dept-${department.slug}`,
         label: department.name,
         meta: formatShortCountLabel(deptPapers),
         badge: "Department",
         href: getDepartmentPath(department.slug),
         searchQuery: department.name,
-      };
-    });
+      }));
 
-    const semesters: AutocompleteItem[] = STANDARD_SEMESTERS.filter((sem) => {
+    const semesters: AutocompleteItem[] = STANDARD_SEMESTERS.map((sem) => {
       const text = [sem.label, sem.shortLabel, sem.slug, ...sem.aliases]
         .join(" ")
         .toLowerCase();
-      return (
-        text.includes(lower) ||
-        (compact.length >= 2 && compactText(text).includes(compact))
-      );
-    }).map((sem) => {
+      const matched =
+        hasTextMatch(text, lower) !== null ||
+        (compact.length >= 2 && compactText(text).includes(compact));
       const semPapers = visiblePapers.filter(
         (paper) => formatSemester(paper.semester) === sem.label,
       );
-      return {
+      return { sem, matched, semPapers };
+    })
+      .filter((entry) => entry.matched)
+      .sort((a, b) => {
+        const aHas = a.semPapers.length > 0 ? 1 : 0;
+        const bHas = b.semPapers.length > 0 ? 1 : 0;
+        if (aHas !== bHas) return bHas - aHas;
+        return a.sem.number - b.sem.number;
+      })
+      .map(({ sem, semPapers }) => ({
         id: `${idPrefix}-sem-${sem.slug}`,
         label: sem.label,
         meta: formatShortCountLabel(semPapers),
         badge: "Semester",
         href: `/search?semester=${encodeURIComponent(sem.label)}`,
         searchQuery: sem.label,
-      };
-    });
+      }));
 
-    const exams: AutocompleteItem[] = EXAM_TYPES.filter((exam) => {
+    const exams: AutocompleteItem[] = EXAM_TYPES.map((exam) => {
       const examLower = exam.toLowerCase();
-      return examLower.includes(lower) || (lower === "mid" && exam === "Midterm");
-    }).map((exam) => {
+      const matched =
+        hasTextMatch(examLower, lower) !== null ||
+        (lower === "mid" && exam === "Midterm");
       const examPapers = visiblePapers.filter((p) => p.examType === exam);
-      return {
+      return { exam, matched, examPapers };
+    })
+      .filter((entry) => entry.matched)
+      .sort((a, b) => {
+        const aHas = a.examPapers.length > 0 ? 1 : 0;
+        const bHas = b.examPapers.length > 0 ? 1 : 0;
+        if (aHas !== bHas) return bHas - aHas;
+        return a.exam.localeCompare(b.exam);
+      })
+      .map(({ exam, examPapers }) => ({
         id: `${idPrefix}-exam-${exam.toLowerCase()}`,
         label: `${exam} papers`,
         meta: formatShortCountLabel(examPapers),
         badge: "Exam",
         href: `/search?exam=${encodeURIComponent(exam)}`,
         searchQuery: exam,
-      };
-    });
+      }));
 
     const courses: AutocompleteItem[] = allCourses
-      .filter((course) => {
-        const text = [
-          course.course,
-          course.courseCode ?? "",
-          ...course.courseAliases,
-        ]
-          .join(" ")
-          .toLowerCase();
-        return (
-          text.includes(lower) ||
-          (compact.length >= 3 && compactText(text).includes(compact)) ||
-          (code !== null && course.normalizedCourseCode === code)
-        );
-      })
       .map((course) => {
+        const scored = scoreSubjectForQuery(
+          {
+            name: course.course,
+            courseCode: course.courseCode,
+            normalizedCourseCode: course.normalizedCourseCode,
+            aliases: course.courseAliases,
+          },
+          q,
+        );
         const coursePapers = visiblePapers.filter(
           (p) =>
             p.department === course.department &&
             p.courseSlug === course.courseSlug,
         );
-        return {
-          id: `${idPrefix}-course-${course.courseSlug}`,
-          label: course.courseCode
-            ? `${course.courseCode} — ${course.course}`
-            : course.course,
-          meta: formatShortCountLabel(coursePapers),
-          badge: "Course",
-          href: getCoursePath(course.department, course.courseSlug),
-          searchQuery: course.course,
-        };
-      });
+        return { course, scored, coursePapers };
+      })
+      .filter((entry) => entry.scored.matched)
+      .sort((a, b) => {
+        if (a.scored.exactCode !== b.scored.exactCode) {
+          return a.scored.exactCode ? -1 : 1;
+        }
+        if (a.scored.exactAlias !== b.scored.exactAlias) {
+          return a.scored.exactAlias ? -1 : 1;
+        }
+        if (b.scored.score !== a.scored.score) {
+          return b.scored.score - a.scored.score;
+        }
+        const aHas = a.coursePapers.length > 0 ? 1 : 0;
+        const bHas = b.coursePapers.length > 0 ? 1 : 0;
+        if (aHas !== bHas) return bHas - aHas;
+        return a.course.course.localeCompare(b.course.course);
+      })
+      .map(({ course, coursePapers }) => ({
+        id: `${idPrefix}-course-${course.courseSlug}`,
+        label: course.courseCode
+          ? `${course.courseCode} — ${course.course}`
+          : course.course,
+        meta: formatShortCountLabel(coursePapers),
+        badge: "Course",
+        href: getCoursePath(course.department, course.courseSlug),
+        searchQuery: course.course,
+      }));
 
-    const matchingPapers = visiblePapers.filter(
-      (paper) => scorePaperForQuery(paper, q).matched,
+    const paperScores = new Map<string, number>();
+    const exactCodeIds = new Set<string>();
+    const exactAliasIds = new Set<string>();
+    const matchingPapers = visiblePapers.filter((paper) => {
+      const scored = scorePaperForQuery(paper, q);
+      if (!scored.matched) return false;
+      paperScores.set(paper.id, scored.score);
+      if (scored.exactCode) exactCodeIds.add(paper.id);
+      if (scored.exactAlias) exactAliasIds.add(paper.id);
+      return true;
+    });
+    matchingPapers.sort((a, b) =>
+      comparePapersBySearchRank(a, b, {
+        query: q,
+        scores: paperScores,
+        exactCodeIds,
+        exactAliasIds,
+        sort: "best",
+      }),
     );
     const papers: AutocompleteItem[] = matchingPapers
       .slice(0, maxPapers)

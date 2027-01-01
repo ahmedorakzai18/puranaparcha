@@ -277,12 +277,17 @@ export default function HeaderSearchPanel({
           </div>
         ) : (
           <div className="flex flex-col gap-3 border border-rule bg-background p-4">
-            <p className="text-sm text-ink">
-              No departments, semesters, courses, exam types, or papers
-              match{" "}
-              <span className="font-semibold">&ldquo;{trimmedQuery}&rdquo;</span>
-              .
-            </p>
+            <div className="flex flex-col gap-1">
+              <p className="text-sm text-ink">
+                No departments, semesters, courses, exam types, or papers
+                match{" "}
+                <span className="font-semibold">&ldquo;{trimmedQuery}&rdquo;</span>
+                .
+              </p>
+              <p className="text-xs text-ink-secondary">
+                Try checking your spelling or using fewer keywords.
+              </p>
+            </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               <Link
                 href={`/request?course=${encodeURIComponent(trimmedQuery)}`}
