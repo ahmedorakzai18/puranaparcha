@@ -28,6 +28,7 @@ import {
   getSemesterPath,
   getVisiblePapers,
   getYearRangeLabel,
+  splitDepartmentsByAvailability,
   type ExamType,
   type PublicPaper,
   type SamplePaper,
@@ -119,11 +120,13 @@ export default function PapersBrowser({
   const yearPanelId = `${baseId}-year-panel`;
   const teacherSelectId = `${baseId}-teacher`;
   const teacherPanelId = `${baseId}-teacher-panel`;
+  const filterPanelId = `${baseId}-filters-panel`;
   const sortSelectId = `${baseId}-sort`;
   const [yearOpenToggle, setYearOpenToggle] = useState<boolean | null>(null);
   const [teacherOpenToggle, setTeacherOpenToggle] = useState<boolean | null>(
     null,
   );
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const visiblePapers = useMemo(
     () => getVisiblePapers(papers ?? SAMPLE_PAPERS),
@@ -716,27 +719,63 @@ export default function PapersBrowser({
   const isTeacherOpen = teacherOpenToggle ?? Boolean(state.teacher);
   const isEmptyDepartment =
     total === 0 && Boolean(activeDepartment) && deptVisiblePapers.length === 0;
+  const activeFilterCount = chips.length + invalidQueryFilters.length;
+  const { populated: populatedDepartments, empty: emptyDepartments } = useMemo(
+    () => splitDepartmentsByAvailability(visiblePapers, DEPARTMENTS),
+    [visiblePapers],
+  );
 
   const filterRail = (
     <aside
       aria-label="Filter papers"
-      className="min-w-0 flex flex-col gap-3 border border-rule bg-surface p-4"
+      className="min-w-0 flex flex-col gap-3 border border-rule bg-surface p-3.5 sm:p-4"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+        <h2 className="hidden text-xs font-semibold uppercase tracking-wider text-ink-muted lg:block">
           Filters
         </h2>
+        <button
+          type="button"
+          aria-expanded={mobileFiltersOpen}
+          aria-controls={filterPanelId}
+          onClick={() => setMobileFiltersOpen((prev) => !prev)}
+          className="inline-flex min-h-11 flex-1 items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle lg:hidden"
+        >
+          <span>
+            {activeFilterCount > 0
+              ? `Filters (${activeFilterCount} active)`
+              : "Filters"}
+          </span>
+          <svg
+            aria-hidden="true"
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${mobileFiltersOpen ? "rotate-180" : ""}`}
+          >
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        </button>
         {(chips.length > 0 || hasInvalidFilters) && (
           <button
             type="button"
             onClick={handleClearAll}
-            className="inline-flex min-h-9 items-center px-1 text-xs font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink lg:min-h-0 lg:px-0"
+            className="inline-flex min-h-11 shrink-0 items-center px-2 text-xs font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink lg:min-h-0 lg:px-0"
           >
             Clear all
           </button>
         )}
       </div>
 
+      <div
+        id={filterPanelId}
+        className={`${mobileFiltersOpen ? "flex" : "hidden"} flex-col gap-3 border-t border-rule pt-3 lg:flex lg:border-t-0 lg:pt-0`}
+      >
       <div
         className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
           isEmptyDepartment
@@ -1054,6 +1093,7 @@ export default function PapersBrowser({
           )}
         </div>
       )}
+      </div>
     </aside>
   );
 
@@ -1535,169 +1575,219 @@ export default function PapersBrowser({
           <div className="flex min-w-0 flex-col gap-5">
             {chipsSection}
 
-      {/* Quick department directory on unfiltered /papers */}
-      {showDeptDirectoryNow && (
-        <section
-          aria-labelledby={`${baseId}-depts-heading`}
-          className="flex flex-col gap-2.5"
-        >
-          <h2
-            id={`${baseId}-depts-heading`}
-            className="text-sm font-semibold text-ink sm:text-base"
-          >
-            Departments
-          </h2>
-          <ul aria-label="Departments" className={GUIDED_LIST_CLASS}>
-            {DEPARTMENTS.map((department) => {
-              const deptPapers = visiblePapers.filter(
-                (p) => p.department === department.slug,
-              );
-              const hasListings = deptPapers.length > 0;
-              return (
-                <li key={department.slug} className="min-w-0">
-                  <Link
-                    href={getDepartmentPath(department.slug)}
-                    className={GUIDED_ROW_LINK_CLASS}
+            {/* Department discovery links (only catalog-supported collections, no large empty grid) */}
+            {showSemesterLinksNow && activeDepartment && deptVisiblePapers.length > 0 && (
+              <section
+                aria-labelledby={`${baseId}-semesters-heading`}
+                className="flex flex-col gap-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2
+                    id={`${baseId}-semesters-heading`}
+                    className="text-sm font-semibold text-ink sm:text-base"
                   >
-                    <span className="min-w-0 text-sm leading-snug font-medium text-ink break-words">
-                      {department.name}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-3 text-xs">
-                      <span
-                        className={
-                          hasListings
-                            ? "font-medium tabular-nums text-highlight-text"
-                            : "tabular-nums text-ink-muted"
-                        }
+                    Explore {activeDepartment.name}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {deptExamCounts.midterm > 0 && (
+                      <Link
+                        href={getDepartmentExamPath(activeDepartment.slug, "Midterm")}
+                        className="inline-flex min-h-9 items-center rounded-control border border-rule-strong bg-surface px-3 font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
                       >
-                        {formatShortCountLabel(deptPapers)}
+                        Midterm ({deptExamCounts.midterm})
+                      </Link>
+                    )}
+                    {deptExamCounts.final > 0 && (
+                      <Link
+                        href={getDepartmentExamPath(activeDepartment.slug, "Final")}
+                        className="inline-flex min-h-9 items-center rounded-control border border-rule-strong bg-surface px-3 font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
+                      >
+                        Final ({deptExamCounts.final})
+                      </Link>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {deptActiveSemesters.map((sem) => (
+                    <Link
+                      key={sem.slug}
+                      href={getSemesterPath(activeDepartment.slug, sem.slug)}
+                      className="inline-flex min-h-9 items-center gap-2 rounded-control border border-rule bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-rule-strong hover:bg-surface-subtle"
+                    >
+                      <span>{sem.label}</span>
+                      <span className="tabular-nums text-highlight-text">
+                        ({sem.papers.length})
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+
+                {deptSubjects.length > 0 && (
+                  <ul className="flex flex-wrap gap-2">
+                    {deptSubjects.map((subj) => (
+                      <li key={subj.slug}>
+                        <Link
+                          href={getDepartmentCourseUrl(
+                            activeDepartment.slug,
+                            subj.slug,
+                          )}
+                          className="inline-flex min-h-9 items-center gap-2 rounded-control border border-rule bg-surface px-3 py-1.5 text-xs text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink"
+                        >
+                          <span className="font-medium text-ink">
+                            {formatCourseHeading(subj)}
+                          </span>
+                          <span className="tabular-nums text-ink-muted">
+                            ({subj.count})
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
+            {/* Quick subject links on /departments/[dept]/semesters/[sem] */}
+            {showSubjectLinksNow && activeDepartment && (
+              <section
+                aria-labelledby={`${baseId}-subjects-heading`}
+                className="flex flex-col gap-2.5"
+              >
+                <h2
+                  id={`${baseId}-subjects-heading`}
+                  className="text-sm font-semibold text-ink sm:text-base"
+                >
+                  Subjects
+                </h2>
+                <ul className="flex flex-wrap gap-2">
+                  {semesterCourses.map((course) => (
+                    <li key={course.courseSlug}>
+                      <Link
+                        href={buildResultsUrl(
+                          {
+                            department: activeDepartment.slug,
+                            subject: course.courseSlug,
+                            semester: state.semester,
+                          },
+                          visiblePapers,
+                        )}
+                        className="inline-flex min-h-9 items-center gap-2 rounded-control border border-rule bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-rule-strong hover:bg-surface-subtle"
+                      >
+                        <span>{formatCourseHeading(course)}</span>
+                        <span className="tabular-nums text-highlight-text">
+                          ({course.count})
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {resultsSection}
+
+            {/* Department directory BELOW paper results on unfiltered /papers */}
+            {showDeptDirectoryNow && (
+              <section
+                aria-labelledby={`${baseId}-depts-heading`}
+                className="flex flex-col gap-3 border-t border-rule pt-5"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2
+                    id={`${baseId}-depts-heading`}
+                    className="text-sm font-semibold text-ink sm:text-base"
+                  >
+                    Departments
+                  </h2>
+                  <p className="text-xs tabular-nums text-ink-muted">
+                    {populatedDepartments.length} with listings &middot;{" "}
+                    {emptyDepartments.length} empty
+                  </p>
+                </div>
+
+                {populatedDepartments.length > 0 && (
+                  <ul aria-label="Departments" className={GUIDED_LIST_CLASS}>
+                    {populatedDepartments.map(({ department, counts: deptCounts }) => (
+                      <li key={department.slug} className="min-w-0">
+                        <Link
+                          href={getDepartmentPath(department.slug)}
+                          className={GUIDED_ROW_LINK_CLASS}
+                        >
+                          <span className="min-w-0 text-sm leading-snug font-medium text-ink break-words">
+                            {department.name}
+                          </span>
+                          <span className="flex shrink-0 items-center gap-3 text-xs">
+                            <span className="font-medium tabular-nums text-highlight-text">
+                              {formatShortCountLabel(deptCounts)}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="hidden text-ink-muted sm:inline"
+                            >
+                              &rarr;
+                            </span>
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {emptyDepartments.length > 0 && (
+                  <details className="group border border-rule bg-surface">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:text-sm [&::-webkit-details-marker]:hidden">
+                      <span>
+                        Departments with no papers yet ({emptyDepartments.length})
                       </span>
                       <span
                         aria-hidden="true"
-                        className="hidden text-ink-muted sm:inline"
+                        className="shrink-0 text-ink-muted transition-transform group-open:rotate-180"
                       >
-                        &rarr;
+                        &#9662;
                       </span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+                    </summary>
 
-      {/* Department discovery links (only catalog-supported collections, no large empty grid) */}
-      {showSemesterLinksNow && activeDepartment && deptVisiblePapers.length > 0 && (
-        <section
-          aria-labelledby={`${baseId}-semesters-heading`}
-          className="flex flex-col gap-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id={`${baseId}-semesters-heading`}
-              className="text-sm font-semibold text-ink sm:text-base"
-            >
-              Explore {activeDepartment.name}
-            </h2>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {deptExamCounts.midterm > 0 && (
-                <Link
-                  href={getDepartmentExamPath(activeDepartment.slug, "Midterm")}
-                  className="inline-flex min-h-9 items-center rounded-control border border-rule-strong bg-surface px-3 font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
-                >
-                  Midterm ({deptExamCounts.midterm})
-                </Link>
-              )}
-              {deptExamCounts.final > 0 && (
-                <Link
-                  href={getDepartmentExamPath(activeDepartment.slug, "Final")}
-                  className="inline-flex min-h-9 items-center rounded-control border border-rule-strong bg-surface px-3 font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
-                >
-                  Final ({deptExamCounts.final})
-                </Link>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {deptActiveSemesters.map((sem) => (
-              <Link
-                key={sem.slug}
-                href={getSemesterPath(activeDepartment.slug, sem.slug)}
-                className="inline-flex min-h-9 items-center gap-2 rounded-control border border-rule bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-rule-strong hover:bg-surface-subtle"
-              >
-                <span>{sem.label}</span>
-                <span className="tabular-nums text-highlight-text">
-                  ({sem.papers.length})
-                </span>
-              </Link>
-            ))}
-          </div>
-
-          {deptSubjects.length > 0 && (
-            <ul className="flex flex-wrap gap-2">
-              {deptSubjects.map((subj) => (
-                <li key={subj.slug}>
-                  <Link
-                    href={getDepartmentCourseUrl(
-                      activeDepartment.slug,
-                      subj.slug,
-                    )}
-                    className="inline-flex min-h-9 items-center gap-2 rounded-control border border-rule bg-surface px-3 py-1.5 text-xs text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink"
-                  >
-                    <span className="font-medium text-ink">
-                      {formatCourseHeading(subj)}
-                    </span>
-                    <span className="tabular-nums text-ink-muted">
-                      ({subj.count})
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {/* Quick subject links on /departments/[dept]/semesters/[sem] */}
-      {showSubjectLinksNow && activeDepartment && (
-        <section
-          aria-labelledby={`${baseId}-subjects-heading`}
-          className="flex flex-col gap-2.5"
-        >
-          <h2
-            id={`${baseId}-subjects-heading`}
-            className="text-sm font-semibold text-ink sm:text-base"
-          >
-            Subjects
-          </h2>
-          <ul className="flex flex-wrap gap-2">
-            {semesterCourses.map((course) => (
-              <li key={course.courseSlug}>
-                <Link
-                  href={buildResultsUrl(
-                    {
-                      department: activeDepartment.slug,
-                      subject: course.courseSlug,
-                      semester: state.semester,
-                    },
-                    visiblePapers,
-                  )}
-                  className="inline-flex min-h-9 items-center gap-2 rounded-control border border-rule bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-rule-strong hover:bg-surface-subtle"
-                >
-                  <span>{formatCourseHeading(course)}</span>
-                  <span className="tabular-nums text-highlight-text">
-                    ({course.count})
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-            {resultsSection}
+                    <div className="border-t border-rule">
+                      <ul className="divide-y divide-rule">
+                        {emptyDepartments.map(({ department, counts: deptCounts }) => (
+                          <li key={department.slug} className="min-w-0">
+                            <Link
+                              href={getDepartmentPath(department.slug)}
+                              className="flex min-h-12 w-full min-w-0 items-center justify-between gap-4 px-4 py-2.5 text-left transition-colors hover:bg-surface-subtle"
+                            >
+                              <span className="min-w-0 text-sm leading-snug font-medium text-ink-secondary break-words">
+                                {department.name}
+                              </span>
+                              <span className="flex shrink-0 items-center gap-3 text-xs">
+                                <span className="tabular-nums text-ink-muted">
+                                  {formatShortCountLabel(deptCounts)}
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className="hidden text-ink-muted sm:inline"
+                                >
+                                  &rarr;
+                                </span>
+                              </span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule bg-surface-subtle px-4 py-2.5 text-xs text-ink-secondary">
+                        <span>Don&apos;t see your department or subject?</span>
+                        <Link
+                          href="/request"
+                          className="inline-flex min-h-9 items-center font-semibold text-highlight-text underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
+                        >
+                          Request a paper &rarr;
+                        </Link>
+                      </div>
+                    </div>
+                  </details>
+                )}
+              </section>
+            )}
           </div>
         </div>
       )}

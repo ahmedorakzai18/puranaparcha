@@ -14,7 +14,7 @@ import {
   getDepartmentPath,
   getDepartmentRowStatusNote,
   getPaperStatusCounts,
-  getPapersForDepartment,
+  splitDepartmentsByAvailability,
 } from "@/lib/catalog";
 import {
   buildHomeMetadataDescription,
@@ -68,22 +68,24 @@ export default function Home() {
   const coverageCopy = describeArchiveCoverage(coverage);
   const counts = getPaperStatusCounts(visiblePapers);
   const availabilitySummary = formatAvailabilitySummary(counts);
+  const { populated: populatedDepartments, empty: emptyDepartments } =
+    splitDepartmentsByAvailability(visiblePapers, DEPARTMENTS);
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
       <section
         aria-labelledby="purana-parcha-title"
-        className="flex flex-col items-center gap-2.5 border-b border-rule pt-2 pb-4 text-center sm:gap-3 sm:pt-3 sm:pb-5"
+        className="flex flex-col items-center gap-2 pt-1 pb-1 text-center sm:gap-2.5 sm:pt-3"
       >
         <h1
           id="purana-parcha-title"
-          className="text-[clamp(2rem,4.8vw,3.25rem)] leading-none font-semibold tracking-tight text-ink"
+          className="text-[clamp(1.875rem,4.6vw,3.125rem)] leading-none font-semibold tracking-tight text-ink"
         >
           {SITE_NAME}
         </h1>
 
-        <p className="max-w-2xl text-sm leading-relaxed text-ink-secondary sm:text-[15px]">
-          Find university past papers by department, semester, subject, and exam
+        <p className="max-w-xl text-sm leading-relaxed text-ink-secondary sm:text-[15px]">
+          Find university past papers by subject, department, semester, and exam
           type.
         </p>
 
@@ -96,33 +98,31 @@ export default function Home() {
               : ""}
           . Independent student archive.
         </p>
-
-        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-0.5">
-          <Link
-            href="/papers"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control bg-highlight px-5 py-2 text-sm font-semibold text-highlight-ink transition-colors hover:bg-highlight-hover sm:min-h-10"
-          >
-            Browse archive
-          </Link>
-          <a
-            href="#departments-heading"
-            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
-          >
-            Browse departments
-          </a>
-        </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-8">
-        <div className="min-w-0">
-          <HomeFilterCard papers={visiblePapers} />
-        </div>
+      <div className="mx-auto w-full max-w-3xl">
+        <HomeFilterCard papers={visiblePapers} />
+      </div>
 
-        <div className="flex min-w-0 flex-col gap-5 sm:gap-6">
-          <section
-            aria-labelledby="guided-browse-heading"
-            className="flex flex-col gap-4 border-t border-rule pt-5 sm:gap-5 sm:pt-6 lg:border-t-0 lg:pt-0"
-          >
+      <div className="flex flex-wrap items-center justify-center gap-2.5">
+        <Link
+          href="/papers"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
+        >
+          Browse all papers
+        </Link>
+        <a
+          href="#departments-heading"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
+        >
+          Browse departments
+        </a>
+      </div>
+
+      <section
+        aria-labelledby="guided-browse-heading"
+        className="flex flex-col gap-4 border-t border-rule pt-5 sm:gap-5 sm:pt-6"
+      >
         <div className="flex flex-col gap-1">
           <h2
             id="guided-browse-heading"
@@ -165,7 +165,7 @@ export default function Home() {
 
         <section
           aria-labelledby="departments-heading"
-          className="flex flex-col gap-2.5"
+          className="flex flex-col gap-3"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h3
@@ -175,57 +175,99 @@ export default function Home() {
               Departments
             </h3>
             <p className="text-xs tabular-nums text-ink-muted">
-              {coverage.departmentCount} listed &middot;{" "}
-              {coverageCopy.deptStatusSummary} &middot;{" "}
-              {coverage.emptyDepartmentCount} empty
+              {populatedDepartments.length} with listings &middot;{" "}
+              {emptyDepartments.length} empty
             </p>
           </div>
 
-          <ul className="divide-y divide-rule border border-rule bg-surface">
-            {DEPARTMENTS.map((department) => {
-              const deptPapers = getPapersForDepartment(
-                department.slug,
-                visiblePapers,
-              );
-              const deptCounts = getPaperStatusCounts(deptPapers);
-              const hasListings = deptCounts.visible > 0;
-              const statusNote = getDepartmentRowStatusNote(deptPapers);
+          {populatedDepartments.length > 0 && (
+            <ul className="divide-y divide-rule border border-rule bg-surface">
+              {populatedDepartments.map(({ department, papers: deptPapers, counts: deptCounts }) => {
+                const statusNote = getDepartmentRowStatusNote(deptPapers);
 
-              return (
-                <li key={department.slug} className="min-w-0">
+                return (
+                  <li key={department.slug} className="min-w-0">
+                    <Link
+                      href={getDepartmentPath(department.slug)}
+                      className="flex min-h-14 w-full min-w-0 flex-col justify-center gap-1 px-4 py-3 text-left transition-colors hover:bg-surface-subtle sm:min-h-12 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-2.5"
+                    >
+                      <span className="min-w-0 text-sm leading-snug font-medium text-ink break-words">
+                        {department.name}
+                      </span>
+
+                      <span className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs sm:justify-end">
+                        <span className="font-medium text-highlight-text">
+                          {statusNote}
+                        </span>
+                        <span className="font-medium tabular-nums text-ink-secondary">
+                          {formatShortCountLabel(deptCounts)}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="hidden text-ink-muted sm:inline"
+                        >
+                          &rarr;
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {emptyDepartments.length > 0 && (
+            <details className="group border border-rule bg-surface">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:text-sm [&::-webkit-details-marker]:hidden">
+                <span>
+                  Departments with no papers yet ({emptyDepartments.length})
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 text-ink-muted transition-transform group-open:rotate-180"
+                >
+                  &#9662;
+                </span>
+              </summary>
+
+              <div className="border-t border-rule">
+                <ul className="divide-y divide-rule">
+                  {emptyDepartments.map(({ department, counts: deptCounts }) => (
+                    <li key={department.slug} className="min-w-0">
+                      <Link
+                        href={getDepartmentPath(department.slug)}
+                        className="flex min-h-12 w-full min-w-0 items-center justify-between gap-4 px-4 py-2.5 text-left transition-colors hover:bg-surface-subtle"
+                      >
+                        <span className="min-w-0 text-sm leading-snug font-medium text-ink-secondary break-words">
+                          {department.name}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-3 text-xs">
+                          <span className="tabular-nums text-ink-muted">
+                            {formatShortCountLabel(deptCounts)}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="hidden text-ink-muted sm:inline"
+                          >
+                            &rarr;
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule bg-surface-subtle px-4 py-2.5 text-xs text-ink-secondary">
+                  <span>Don&apos;t see your department or subject?</span>
                   <Link
-                    href={getDepartmentPath(department.slug)}
-                    className="flex min-h-14 w-full min-w-0 flex-col justify-center gap-1 px-4 py-3 text-left transition-colors hover:bg-surface-subtle sm:min-h-12 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-2.5"
+                    href="/request"
+                    className="inline-flex min-h-9 items-center font-semibold text-highlight-text underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
                   >
-                    <span className="min-w-0 text-sm leading-snug font-medium text-ink break-words">
-                      {department.name}
-                    </span>
-
-                    <span className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs sm:justify-end">
-                      <span
-                        className={
-                          hasListings
-                            ? "font-medium text-highlight-text"
-                            : "text-ink-muted"
-                        }
-                      >
-                        {statusNote}
-                      </span>
-                      <span className="font-medium tabular-nums text-ink-secondary">
-                        {formatShortCountLabel(deptCounts)}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="hidden text-ink-muted sm:inline"
-                      >
-                        &rarr;
-                      </span>
-                    </span>
+                    Request a paper &rarr;
                   </Link>
-                </li>
-              );
-            })}
-          </ul>
+                </div>
+              </div>
+            </details>
+          )}
         </section>
       </section>
 
@@ -424,8 +466,6 @@ export default function Home() {
           </details>
         </div>
       </section>
-        </div>
-      </div>
 
       {publicationEnabled ? (
         <Suspense fallback={null}>

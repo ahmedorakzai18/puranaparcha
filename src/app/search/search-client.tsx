@@ -137,6 +137,7 @@ export default function SearchClient({ papers }: SearchClientProps) {
   const [teacherOpenToggle, setTeacherOpenToggle] = useState<boolean | null>(
     null,
   );
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
 
   const syncedInput = syncSearchInputWithUrl(inputState, urlKey, filters.q);
@@ -404,6 +405,7 @@ export default function SearchClient({ papers }: SearchClientProps) {
   const endItem = Math.min(result.page * PAGE_SIZE, result.total);
   const isYearOpen = yearOpenToggle ?? filters.year.length > 0;
   const isTeacherOpen = teacherOpenToggle ?? filters.teacher.length > 0;
+  const activeFilterCount = activeChips.length + invalidFilters.length;
 
   return (
     <div className="flex flex-col gap-5">
@@ -636,12 +638,45 @@ export default function SearchClient({ papers }: SearchClientProps) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-8">
         <aside
           aria-label="Search filters"
-          className="min-w-0 flex flex-col gap-3 border border-rule bg-surface p-4 lg:p-3.5"
+          className="min-w-0 flex flex-col gap-3 border border-rule bg-surface p-3.5 sm:p-4 lg:p-3.5"
         >
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-            Filters
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="hidden text-xs font-semibold uppercase tracking-wider text-ink-muted lg:block">
+              Filters
+            </h2>
+            <button
+              type="button"
+              aria-expanded={mobileFiltersOpen}
+              aria-controls="search-filters-panel"
+              onClick={() => setMobileFiltersOpen((prev) => !prev)}
+              className="inline-flex min-h-11 flex-1 items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle lg:hidden"
+            >
+              <span>
+                {activeFilterCount > 0
+                  ? `Filters (${activeFilterCount} active)`
+                  : "Filters"}
+              </span>
+              <svg
+                aria-hidden="true"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${mobileFiltersOpen ? "rotate-180" : ""}`}
+              >
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </button>
+          </div>
 
+          <div
+            id="search-filters-panel"
+            className={`${mobileFiltersOpen ? "flex" : "hidden"} flex-col gap-3 lg:flex`}
+          >
           {/* Department */}
           <div className="min-w-0 border-t border-rule pt-2.5">
             <fieldset className="min-w-0 flex flex-col gap-1.5">
@@ -932,37 +967,6 @@ export default function SearchClient({ papers }: SearchClientProps) {
             </div>
           )}
 
-          {/* Status */}
-          <div className="border-t border-rule pt-2.5">
-            <fieldset className="flex flex-col gap-1.5">
-              <legend className="text-xs font-semibold text-ink">Status</legend>
-              {result.facets.status.map((option) => (
-                <label
-                  key={option.value}
-                  className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
-                >
-                  <span className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={option.active}
-                      onChange={() => {
-                        track("facet_change", {
-                          source: "search_page",
-                          facet: "status",
-                          value: option.value,
-                        });
-                        navigateWith({
-                          status: toggleListValue(filters.status, option.value),
-                        });
-                      }}
-                      className="h-4 w-4 accent-[var(--highlight)]"
-                    />
-                    <span>{option.label}</span>
-                  </span>
-                  <span className="tabular-nums text-ink-muted">{option.count}</span>
-                </label>
-              ))}
-            </fieldset>
           </div>
         </aside>
 

@@ -1681,6 +1681,53 @@ export function countPapersForDepartment(
   return getPapersForDepartment(departmentSlug, papers).length;
 }
 
+export type DepartmentAvailabilityEntry = {
+  department: Department;
+  papers: SamplePaper[];
+  counts: PaperStatusCounts;
+};
+
+/**
+ * Splits departments into populated (count desc, then name asc) and empty
+ * (name asc) lists using visible non-withdrawn papers only.
+ */
+export function splitDepartmentsByAvailability(
+  papers: readonly SamplePaper[] = SAMPLE_PAPERS,
+  departments: readonly Department[] = DEPARTMENTS,
+): {
+  populated: DepartmentAvailabilityEntry[];
+  empty: DepartmentAvailabilityEntry[];
+} {
+  const visible = getVisiblePapers(papers);
+  const populated: DepartmentAvailabilityEntry[] = [];
+  const empty: DepartmentAvailabilityEntry[] = [];
+
+  for (const department of departments) {
+    const deptPapers = visible.filter((p) => p.department === department.slug);
+    const counts = getPaperStatusCounts(deptPapers);
+    const entry: DepartmentAvailabilityEntry = {
+      department,
+      papers: deptPapers,
+      counts,
+    };
+    if (counts.visible > 0) {
+      populated.push(entry);
+    } else {
+      empty.push(entry);
+    }
+  }
+
+  populated.sort((a, b) => {
+    if (b.counts.visible !== a.counts.visible) {
+      return b.counts.visible - a.counts.visible;
+    }
+    return a.department.name.localeCompare(b.department.name);
+  });
+  empty.sort((a, b) => a.department.name.localeCompare(b.department.name));
+
+  return { populated, empty };
+}
+
 const VALID_YEAR_RE = /^\d{4}$/;
 const MIN_YEAR = 1900;
 const MAX_YEAR = 2100;

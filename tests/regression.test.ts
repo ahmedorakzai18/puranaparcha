@@ -17,6 +17,7 @@ import {
   normalizeCourseCode,
   resolvePaperDetail,
   slugify,
+  splitDepartmentsByAvailability,
   type SamplePaper,
 } from "../src/lib/catalog";
 import {
@@ -989,9 +990,9 @@ describe("Revision 1 & 1.1 regression tests (R1)", () => {
         resultsHref: "/departments/psychology",
       }),
       {
-        kind: "single",
-        href: "/papers/10005-sample",
-        label: "Open paper",
+        kind: "results",
+        href: "/departments/psychology",
+        label: "Show 1 paper",
         disabled: false,
       },
     );
@@ -1102,5 +1103,108 @@ describe("Revision 1 & 1.1 regression tests (R1)", () => {
       true,
       "Expected DOM order: resultsSection -> chipsSection -> filterRail",
     );
+  });
+});
+
+describe("Revision 2 regression tests (R2)", () => {
+  it("splits populated departments first (count desc) and empty departments separately", () => {
+    const fixture = [
+      makeFixture({ id: "9201", department: "english", status: "Real" }),
+      makeFixture({ id: "9202", department: "software-engineering", status: "Real" }),
+      makeFixture({ id: "9203", department: "software-engineering", status: "Real" }),
+      makeFixture({ id: "9204", department: "computer-science", status: "Withdrawn" }),
+    ];
+    const { populated, empty } = splitDepartmentsByAvailability(fixture);
+
+    assert.deepEqual(
+      populated.map((entry) => [entry.department.slug, entry.counts.visible]),
+      [
+        ["software-engineering", 2],
+        ["english", 1],
+      ],
+    );
+    assert.equal(
+      empty.some((entry) => entry.department.slug === "computer-science"),
+      true,
+      "Withdrawn-only department must be classified as empty",
+    );
+    assert.equal(
+      empty.some((entry) => entry.department.slug === "software-engineering"),
+      false,
+    );
+  });
+
+  it("centers homepage subject search first and collapses empty departments with request link", () => {
+    const repoRoot = findRepoRootForRegression();
+    const homeSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "page.tsx"),
+      "utf8",
+    );
+    const cardSource = fs.readFileSync(
+      path.join(repoRoot, "src", "components", "home-filter-card.tsx"),
+      "utf8",
+    );
+
+    assert.equal(homeSource.includes("lg:grid-cols-[280px_minmax(0,1fr)]"), false);
+    assert.equal(homeSource.includes("splitDepartmentsByAvailability"), true);
+    assert.equal(homeSource.includes("<details"), true);
+    assert.equal(homeSource.includes('href="/request"'), true);
+
+    // Subject control appears before Department, Semester, and Exam on homepage
+    const subjectIdx = cardSource.indexOf("htmlFor={subjectId}");
+    const deptIdx = cardSource.indexOf("htmlFor={deptId}");
+    const semIdx = cardSource.indexOf("htmlFor={semesterId}");
+    const examIdx = cardSource.indexOf("htmlFor={examId}");
+    assert.ok(subjectIdx > 0 && deptIdx > 0 && semIdx > 0 && examIdx > 0);
+    assert.equal(
+      subjectIdx < deptIdx && deptIdx < semIdx && semIdx < examIdx,
+      true,
+    );
+  });
+
+  it("places /papers results above department directory, keeps desktop rail, and collapses mobile filters", () => {
+    const repoRoot = findRepoRootForRegression();
+    const browserSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "papers", "papers-browser.tsx"),
+      "utf8",
+    );
+
+    assert.equal(browserSource.includes("lg:grid-cols-[280px_minmax(0,1fr)]"), true);
+    assert.equal(browserSource.includes("Filters (${activeFilterCount} active)"), true);
+    assert.equal(browserSource.includes("splitDepartmentsByAvailability"), true);
+    assert.equal(browserSource.includes("<details"), true);
+    assert.equal(browserSource.includes('href="/request"'), true);
+
+    const normalBranch = browserSource.slice(browserSource.indexOf("lg:grid-cols-[280px_minmax(0,1fr)]"));
+    const resultsIdx = normalBranch.indexOf("{resultsSection}");
+    const deptDirIdx = normalBranch.indexOf("showDeptDirectoryNow &&");
+    assert.ok(resultsIdx >= 0 && deptDirIdx >= 0);
+    assert.equal(resultsIdx < deptDirIdx, true);
+  });
+
+  it("collapses /search mobile filters, hides Status facet, preserves chips, and ships CLS skeleton shell", () => {
+    const repoRoot = findRepoRootForRegression();
+    const searchClientSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "search", "search-client.tsx"),
+      "utf8",
+    );
+    const searchPageSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "search", "page.tsx"),
+      "utf8",
+    );
+
+    assert.equal(searchClientSource.includes("lg:grid-cols-[280px_minmax(0,1fr)]"), true);
+    assert.equal(searchClientSource.includes("Filters (${activeFilterCount} active)"), true);
+    assert.equal(searchClientSource.includes("<legend className=\"text-xs font-semibold text-ink\">Status</legend>"), false);
+    // Chips stay outside the collapsible filter panel
+    const chipsIdx = searchClientSource.indexOf('aria-label="Active search filters"');
+    const panelIdx = searchClientSource.indexOf('id="search-filters-panel"');
+    assert.ok(chipsIdx >= 0 && panelIdx >= 0);
+    assert.equal(chipsIdx < panelIdx, true);
+
+    // Search fallback is a layout-matched skeleton shell, not a plain text box
+    assert.equal(searchPageSource.includes("animate-pulse"), true);
+    assert.equal(searchPageSource.includes("lg:grid-cols-[280px_minmax(0,1fr)]"), true);
+    assert.equal(searchPageSource.includes("or status"), false);
   });
 });

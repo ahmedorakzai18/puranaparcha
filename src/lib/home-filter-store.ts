@@ -45,12 +45,6 @@ export type HomeFilterAction =
       disabled: false;
     }
   | {
-      kind: "single";
-      href: string;
-      label: "Open paper";
-      disabled: false;
-    }
-  | {
       kind: "results";
       href: string;
       label: string;
@@ -127,11 +121,11 @@ export function resolveHomeFilterAction(input: {
       disabled: true,
     };
   }
-  if (input.matchCount === 1 && input.singleMatchPath) {
+  if (input.matchCount === 1) {
     return {
-      kind: "single",
-      href: input.singleMatchPath,
-      label: "Open paper",
+      kind: "results",
+      href: input.resultsHref,
+      label: "Show 1 paper",
       disabled: false,
     };
   }

@@ -77,6 +77,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   const yearPanelId = `${baseId}-year-panel`;
   const teacherId = `${baseId}-teacher`;
   const teacherPanelId = `${baseId}-teacher-panel`;
+  const mobileFiltersPanelId = `${baseId}-filters-panel`;
 
   const storedRaw = useSyncExternalStore(
     homeFilterStore.subscribe,
@@ -96,6 +97,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   const [teacherOpenToggle, setTeacherOpenToggle] = useState<boolean | null>(
     null,
   );
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const comboboxWrapperRef = useRef<HTMLDivElement | null>(null);
 
   const options = useMemo(
@@ -367,17 +369,24 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
 
   const isYearOpen = yearOpenToggle ?? selection.year !== null;
   const isTeacherOpen = teacherOpenToggle ?? Boolean(selection.teacher);
+  const secondaryFilterCount = [
+    selection.department,
+    selection.semester,
+    selection.exam,
+    selection.year,
+    selection.teacher,
+  ].filter((value) => value !== null && value !== undefined && value !== "").length;
 
   return (
     <section
       aria-labelledby={`${baseId}-heading`}
-      className="border border-rule bg-surface p-4 sm:p-5 lg:p-3.5"
+      className="border border-rule bg-surface p-4 sm:p-5"
     >
-      <div className="flex flex-col gap-4 lg:gap-2.5">
+      <div className="flex flex-col gap-3.5 sm:gap-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2
             id={`${baseId}-heading`}
-            className="text-sm font-semibold tracking-tight text-ink sm:text-base lg:text-xs lg:uppercase lg:tracking-wider lg:text-ink-muted"
+            className="text-sm font-semibold tracking-tight text-ink sm:text-base"
           >
             Find a paper
           </h2>
@@ -391,76 +400,11 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
           </button>
         </div>
 
-        {/* Primary row: Department, Semester, Subject */}
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:grid-cols-1 lg:gap-2.5">
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              htmlFor={deptId}
-              className="text-xs font-semibold text-ink"
-            >
-              Department
-            </label>
-            <select
-              id={deptId}
-              value={selection.department ?? ""}
-              onChange={(event) => handleDepartmentChange(event.target.value)}
-              className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-10"
-            >
-              <option value="">All departments</option>
-              <optgroup label="Available now">
-                {availableNowDepts.map((dept) => (
-                  <option
-                    key={dept.value}
-                    value={dept.value}
-                    disabled={dept.disabled && selection.department !== dept.value}
-                  >
-                    {dept.label} ({dept.count})
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Coming soon">
-                {comingSoonDepts.map((dept) => (
-                  <option
-                    key={dept.value}
-                    value={dept.value}
-                    disabled={dept.disabled && selection.department !== dept.value}
-                  >
-                    {dept.label} ({dept.count})
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              htmlFor={semesterId}
-              className="text-xs font-semibold text-ink"
-            >
-              Semester
-            </label>
-            <select
-              id={semesterId}
-              value={selection.semester ?? ""}
-              onChange={(event) => handleSemesterChange(event.target.value)}
-              className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-10"
-            >
-              <option value="">All semesters</option>
-              {options.semesters.map((sem) => (
-                <option
-                  key={sem.value}
-                  value={sem.value}
-                  disabled={sem.disabled && selection.semester !== sem.value}
-                >
-                  {sem.label} ({sem.count})
-                </option>
-              ))}
-            </select>
-          </div>
-
+        {/* Central subject search first */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
           <div
             ref={comboboxWrapperRef}
-            className="relative flex min-w-0 flex-col gap-1"
+            className="relative flex min-w-0 flex-1 flex-col gap-1"
             onBlur={(event) => {
               const nextTarget = event.relatedTarget;
               if (
@@ -489,7 +433,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
                 aria-expanded={isSubjectOpen}
                 aria-controls={listboxId}
                 aria-activedescendant={activeDescendant}
-                placeholder="e.g. DBMS, Operating Systems"
+                placeholder="Search subject or code (e.g. DBMS, Operating Systems)"
                 value={displayedSubjectValue}
                 onFocus={() => {
                   setIsSubjectOpen(true);
@@ -506,7 +450,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
                 onKeyDown={handleSubjectKeyDown}
                 className={`min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background py-2 pl-3 ${
                   displayedSubjectValue || selection.subject ? "pr-9" : "pr-3"
-                } text-sm text-ink placeholder:text-ink-muted transition-colors hover:border-ink sm:min-h-10`}
+                } text-sm text-ink placeholder:text-ink-muted transition-colors hover:border-ink sm:min-h-11`}
               />
               {(displayedSubjectValue || selection.subject) && (
                 <button
@@ -619,176 +563,275 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
               </p>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={handleApply}
+            disabled={ctaAction.disabled}
+            className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-control bg-highlight px-5 py-2 text-sm font-semibold whitespace-nowrap text-highlight-ink transition-colors hover:bg-highlight-hover disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-muted sm:w-auto"
+          >
+            {ctaAction.label}
+          </button>
         </div>
 
-        {/* Secondary row (lighter visual weight): Exam + collapsible Year and Teacher */}
-        <div className="grid grid-cols-1 gap-3 border-t border-rule pt-3 sm:grid-cols-3 sm:items-start lg:grid-cols-1 lg:gap-2 lg:pt-2.5">
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              htmlFor={examId}
-              className="text-xs font-medium text-ink-secondary"
-            >
-              Exam
-            </label>
-            <select
-              id={examId}
-              value={selection.exam ?? ""}
-              onChange={(event) => handleExamChange(event.target.value)}
-              className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-surface px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
-            >
-              <option value="">All exams</option>
-              {options.exams.map((exam) => (
-                <option
-                  key={exam.value}
-                  value={exam.value}
-                  disabled={exam.disabled && selection.exam !== exam.value}
-                >
-                  {exam.label} ({exam.count})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex min-w-0 flex-col border-t border-rule pt-2 sm:border-t-0 sm:pt-0 lg:border-t lg:pt-2">
-            <button
-              type="button"
-              aria-expanded={isYearOpen}
-              aria-controls={isYearOpen ? yearPanelId : undefined}
-              onClick={() => setYearOpenToggle((prev) => !(prev ?? selection.year !== null))}
-              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:min-h-9"
-            >
-              <span className="min-w-0 truncate">Year</span>
-              <span className="flex shrink-0 items-center gap-1.5">
-                {!isYearOpen && selection.year !== null && (
-                  <span className="tabular-nums text-[11px] font-semibold text-highlight-text">
-                    {selection.year}
-                  </span>
-                )}
-                <svg
-                  aria-hidden="true"
-                  width="12"
-                  height="12"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isYearOpen ? "rotate-180" : ""}`}
-                >
-                  <path d="M4 6l4 4 4-4" />
-                </svg>
-              </span>
-            </button>
-            {isYearOpen && (
-              <div id={yearPanelId} className="pt-1.5">
-                <label htmlFor={yearId} className="sr-only">
-                  Year
-                </label>
-                <select
-                  id={yearId}
-                  value={selection.year !== null ? String(selection.year) : ""}
-                  onChange={(event) => handleYearChange(event.target.value)}
-                  className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-surface px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
-                >
-                  <option value="">All years</option>
-                  {options.years.map((yr) => (
-                    <option
-                      key={yr.value}
-                      value={String(yr.value)}
-                      disabled={yr.disabled && selection.year !== yr.value}
-                    >
-                      {yr.label} ({yr.count})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          <div className="flex min-w-0 flex-col border-t border-rule pt-2 sm:border-t-0 sm:pt-0 lg:border-t lg:pt-2">
-            <button
-              type="button"
-              aria-expanded={isTeacherOpen}
-              aria-controls={isTeacherOpen ? teacherPanelId : undefined}
-              onClick={() =>
-                setTeacherOpenToggle((prev) => !(prev ?? Boolean(selection.teacher)))
-              }
-              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:min-h-9"
-            >
-              <span className="min-w-0 truncate">Teacher</span>
-              <span className="flex min-w-0 max-w-[65%] shrink items-center gap-1.5">
-                {!isTeacherOpen && selection.teacher && (
-                  <span className="min-w-0 truncate text-[11px] font-semibold text-highlight-text">
-                    {selection.teacher}
-                  </span>
-                )}
-                <svg
-                  aria-hidden="true"
-                  width="12"
-                  height="12"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isTeacherOpen ? "rotate-180" : ""}`}
-                >
-                  <path d="M4 6l4 4 4-4" />
-                </svg>
-              </span>
-            </button>
-            {isTeacherOpen && (
-              <div id={teacherPanelId} className="pt-1.5">
-                <label htmlFor={teacherId} className="sr-only">
-                  Teacher
-                </label>
-                <select
-                  id={teacherId}
-                  value={selection.teacher ?? ""}
-                  onChange={(event) => handleTeacherChange(event.target.value)}
-                  className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-surface px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
-                >
-                  <option value="">All teachers</option>
-                  {visibleTeachers.map((teacher) => (
-                    <option
-                      key={teacher.value}
-                      value={teacher.value}
-                      disabled={
-                        teacher.disabled && selection.teacher !== teacher.value
-                      }
-                    >
-                      {teacher.label} ({teacher.count})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* In-flow action bar (never overlaps focused controls on narrow mobile) */}
-        <div className="order-1 flex flex-col gap-2 border-t border-rule pt-3 sm:flex-row sm:items-center sm:justify-between lg:flex-col lg:items-stretch lg:gap-1.5 lg:pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p
             role="status"
             aria-live="polite"
-            className="text-xs font-medium tabular-nums text-ink-secondary sm:text-sm lg:text-xs"
+            className="text-xs font-medium tabular-nums text-ink-secondary"
           >
             {countLabel}
           </p>
 
           <button
             type="button"
-            onClick={handleApply}
-            disabled={ctaAction.disabled}
-            className="inline-flex min-h-11 w-full items-center justify-center rounded-control bg-highlight px-5 py-2 text-sm font-semibold text-highlight-ink transition-colors hover:bg-highlight-hover disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-muted sm:min-h-10 sm:w-auto lg:w-full"
+            aria-expanded={mobileFiltersOpen}
+            aria-controls={mobileFiltersPanelId}
+            onClick={() => setMobileFiltersOpen((prev) => !prev)}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-semibold text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:hidden"
           >
-            {ctaAction.label}
+            <span>
+              {secondaryFilterCount > 0
+                ? `Filters (${secondaryFilterCount} active)`
+                : "Filters"}
+            </span>
+            <svg
+              aria-hidden="true"
+              width="12"
+              height="12"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${mobileFiltersOpen ? "rotate-180" : ""}`}
+            >
+              <path d="M4 6l4 4 4-4" />
+            </svg>
           </button>
         </div>
 
-        <p className="order-2 border-t border-rule pt-3 text-xs leading-relaxed text-ink-muted lg:pt-2">
+        {/* Secondary filters: collapsed on mobile, compact row on sm+ */}
+        <div
+          id={mobileFiltersPanelId}
+          className={`${mobileFiltersOpen ? "flex" : "hidden"} flex-col gap-3 border-t border-rule pt-3 sm:flex`}
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <label
+                htmlFor={deptId}
+                className="text-xs font-semibold text-ink"
+              >
+                Department
+              </label>
+              <select
+                id={deptId}
+                value={selection.department ?? ""}
+                onChange={(event) => handleDepartmentChange(event.target.value)}
+                className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-9 sm:text-xs"
+              >
+                <option value="">All departments</option>
+                <optgroup label="Available now">
+                  {availableNowDepts.map((dept) => (
+                    <option
+                      key={dept.value}
+                      value={dept.value}
+                      disabled={dept.disabled && selection.department !== dept.value}
+                    >
+                      {dept.label} ({dept.count})
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Coming soon">
+                  {comingSoonDepts.map((dept) => (
+                    <option
+                      key={dept.value}
+                      value={dept.value}
+                      disabled={dept.disabled && selection.department !== dept.value}
+                    >
+                      {dept.label} ({dept.count})
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
+
+            <div className="flex min-w-0 flex-col gap-1">
+              <label
+                htmlFor={semesterId}
+                className="text-xs font-semibold text-ink"
+              >
+                Semester
+              </label>
+              <select
+                id={semesterId}
+                value={selection.semester ?? ""}
+                onChange={(event) => handleSemesterChange(event.target.value)}
+                className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-9 sm:text-xs"
+              >
+                <option value="">All semesters</option>
+                {options.semesters.map((sem) => (
+                  <option
+                    key={sem.value}
+                    value={sem.value}
+                    disabled={sem.disabled && selection.semester !== sem.value}
+                  >
+                    {sem.label} ({sem.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex min-w-0 flex-col gap-1">
+              <label
+                htmlFor={examId}
+                className="text-xs font-medium text-ink-secondary"
+              >
+                Exam
+              </label>
+              <select
+                id={examId}
+                value={selection.exam ?? ""}
+                onChange={(event) => handleExamChange(event.target.value)}
+                className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-surface px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
+              >
+                <option value="">All exams</option>
+                {options.exams.map((exam) => (
+                  <option
+                    key={exam.value}
+                    value={exam.value}
+                    disabled={exam.disabled && selection.exam !== exam.value}
+                  >
+                    {exam.label} ({exam.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 border-t border-rule pt-2 sm:grid-cols-2 sm:items-start sm:gap-3">
+            <div className="flex min-w-0 flex-col">
+              <button
+                type="button"
+                aria-expanded={isYearOpen}
+                aria-controls={isYearOpen ? yearPanelId : undefined}
+                onClick={() => setYearOpenToggle((prev) => !(prev ?? selection.year !== null))}
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:min-h-9"
+              >
+                <span className="min-w-0 truncate">Year</span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {!isYearOpen && selection.year !== null && (
+                    <span className="tabular-nums text-[11px] font-semibold text-highlight-text">
+                      {selection.year}
+                    </span>
+                  )}
+                  <svg
+                    aria-hidden="true"
+                    width="12"
+                    height="12"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isYearOpen ? "rotate-180" : ""}`}
+                  >
+                    <path d="M4 6l4 4 4-4" />
+                  </svg>
+                </span>
+              </button>
+              {isYearOpen && (
+                <div id={yearPanelId} className="pt-1.5">
+                  <label htmlFor={yearId} className="sr-only">
+                    Year
+                  </label>
+                  <select
+                    id={yearId}
+                    value={selection.year !== null ? String(selection.year) : ""}
+                    onChange={(event) => handleYearChange(event.target.value)}
+                    className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-surface px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
+                  >
+                    <option value="">All years</option>
+                    {options.years.map((yr) => (
+                      <option
+                        key={yr.value}
+                        value={String(yr.value)}
+                        disabled={yr.disabled && selection.year !== yr.value}
+                      >
+                        {yr.label} ({yr.count})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="flex min-w-0 flex-col border-t border-rule pt-2 sm:border-t-0 sm:pt-0">
+              <button
+                type="button"
+                aria-expanded={isTeacherOpen}
+                aria-controls={isTeacherOpen ? teacherPanelId : undefined}
+                onClick={() =>
+                  setTeacherOpenToggle((prev) => !(prev ?? Boolean(selection.teacher)))
+                }
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:min-h-9"
+              >
+                <span className="min-w-0 truncate">Teacher</span>
+                <span className="flex min-w-0 max-w-[65%] shrink items-center gap-1.5">
+                  {!isTeacherOpen && selection.teacher && (
+                    <span className="min-w-0 truncate text-[11px] font-semibold text-highlight-text">
+                      {selection.teacher}
+                    </span>
+                  )}
+                  <svg
+                    aria-hidden="true"
+                    width="12"
+                    height="12"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isTeacherOpen ? "rotate-180" : ""}`}
+                  >
+                    <path d="M4 6l4 4 4-4" />
+                  </svg>
+                </span>
+              </button>
+              {isTeacherOpen && (
+                <div id={teacherPanelId} className="pt-1.5">
+                  <label htmlFor={teacherId} className="sr-only">
+                    Teacher
+                  </label>
+                  <select
+                    id={teacherId}
+                    value={selection.teacher ?? ""}
+                    onChange={(event) => handleTeacherChange(event.target.value)}
+                    className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-surface px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
+                  >
+                    <option value="">All teachers</option>
+                    {visibleTeachers.map((teacher) => (
+                      <option
+                        key={teacher.value}
+                        value={teacher.value}
+                        disabled={
+                          teacher.disabled && selection.teacher !== teacher.value
+                        }
+                      >
+                        {teacher.label} ({teacher.count})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <p className="border-t border-rule pt-2.5 text-xs leading-relaxed text-ink-muted">
           Paper or subject missing?{" "}
           <Link
             href="/request"
