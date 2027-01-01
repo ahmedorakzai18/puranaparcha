@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, type MouseEvent } from "react";
 import {
   SAMPLE_PAPERS,
   formatCourseHeading,
@@ -49,11 +49,20 @@ export default function SavedList({ papers }: SavedListProps) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [sortBy, setSortBy] = useState<SavedSort>("recent");
   const [undoState, setUndoState] = useState<UndoState>(null);
+  const [offlineOpenTitle, setOfflineOpenTitle] = useState<string | null>(null);
   const isOffline = useSyncExternalStore(
     subscribeOnline,
     () => !navigator.onLine,
     () => false,
   );
+
+  useEffect(() => {
+    function handleOnline() {
+      setOfflineOpenTitle(null);
+    }
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, []);
 
   if (!isHydrated) {
     return (
@@ -89,16 +98,28 @@ export default function SavedList({ papers }: SavedListProps) {
     return 0;
   });
 
+  function handleOpenSaved(
+    event: MouseEvent<HTMLAnchorElement>,
+    paperTitle: string,
+  ) {
+    if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      event.preventDefault();
+      setOfflineOpenTitle(paperTitle);
+    }
+  }
+
   function handleRemove(paperId: string, title: string) {
     const index = savedIds.indexOf(paperId);
     removeSaved(paperId);
     setUndoState({ kind: "single", paperId, title, index });
+    setOfflineOpenTitle((prev) => (prev === title ? null : prev));
   }
 
   function handleConfirmClear() {
     const previousIds = [...savedIds];
     clearSaved();
     setConfirmClear(false);
+    setOfflineOpenTitle(null);
     setUndoState({ kind: "all", ids: previousIds });
   }
 
@@ -122,6 +143,29 @@ export default function SavedList({ papers }: SavedListProps) {
           Offline mode: your saved listing bookmarks stay readable in this
           browser without internet. PDF files are not cached offline and need a
           connection to open or download.
+        </div>
+      )}
+
+      {offlineOpenTitle && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-3 border border-rule-strong bg-highlight-soft px-4 py-3 text-xs leading-relaxed text-ink sm:text-sm"
+        >
+          <span>
+            Can&apos;t open{" "}
+            <span className="font-semibold">&ldquo;{offlineOpenTitle}&rdquo;</span>{" "}
+            while offline. Your saved bookmark stays on this device, but paper
+            detail pages and PDF files are not cached offline. Reconnect to the
+            internet and try again.
+          </span>
+          <button
+            type="button"
+            onClick={() => setOfflineOpenTitle(null)}
+            className="inline-flex min-h-9 items-center rounded-control border border-rule-strong bg-surface px-3 text-xs font-medium text-ink hover:border-ink"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -318,6 +362,7 @@ export default function SavedList({ papers }: SavedListProps) {
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
                         href={paperHref}
+                        onClick={(event) => handleOpenSaved(event, paper.title)}
                         className="text-sm font-medium text-ink underline decoration-rule-strong underline-offset-2 hover:decoration-ink break-words"
                       >
                         {paper.title}
@@ -342,6 +387,7 @@ export default function SavedList({ papers }: SavedListProps) {
                   <div className="flex shrink-0 items-center gap-2">
                     <Link
                       href={paperHref}
+                      onClick={(event) => handleOpenSaved(event, paper.title)}
                       className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-surface px-3 text-xs font-medium whitespace-nowrap text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
                     >
                       Open

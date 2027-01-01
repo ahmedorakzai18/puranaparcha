@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import {
   SAMPLE_PAPERS,
@@ -26,8 +28,10 @@ import {
 } from "../src/lib/filters";
 import {
   EMPTY_HOME_FILTER_SELECTION,
+  buildHomeFilterSearchHref,
   createHomeFilterStore,
   parseHomeFilterSelection,
+  resolveHomeFilterAction,
   type StorageLike,
 } from "../src/lib/home-filter-store";
 import {
@@ -877,5 +881,226 @@ describe("Storage-independent homepage filter store", () => {
 
     storeB.clear();
     assert.equal(storage.getItem("purana-parcha-home-filters"), null);
+  });
+});
+
+function findRepoRootForRegression(): string {
+  const candidates = [process.cwd(), __dirname];
+  for (const start of candidates) {
+    let dir = start;
+    while (true) {
+      if (
+        fs.existsSync(path.join(dir, "package.json")) &&
+        fs.existsSync(path.join(dir, "src", "components", "home-filter-card.tsx"))
+      ) {
+        return dir;
+      }
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  throw new Error("Could not locate repository root");
+}
+
+describe("Revision 1 & 1.1 regression tests (R1)", () => {
+  it("preserves typed subject query in HomeFilterCard action resolution and only shows Browse all when empty", () => {
+    // Truly empty -> Browse all
+    assert.deepEqual(
+      resolveHomeFilterAction({
+        selection: EMPTY_HOME_FILTER_SELECTION,
+        typedSubject: "   ",
+        matchCount: 16,
+        singleMatchPath: null,
+        resultsHref: "/papers",
+      }),
+      {
+        kind: "browse-all",
+        href: "/papers",
+        label: "Browse all",
+        disabled: false,
+      },
+    );
+
+    // Typed subject alone (with matches) -> never Browse all, routes to /search preserving query
+    const typedWithMatches = resolveHomeFilterAction({
+      selection: EMPTY_HOME_FILTER_SELECTION,
+      typedSubject: "  Compiler ",
+      matchCount: 1,
+      singleMatchPath: null,
+      resultsHref: "/papers",
+    });
+    assert.equal(typedWithMatches.kind, "search");
+    assert.equal(typedWithMatches.href, "/search?q=Compiler");
+    assert.equal(typedWithMatches.label, "Search 1 paper");
+    assert.equal(typedWithMatches.disabled, false);
+
+    // Typed subject with 0 matches -> still enabled for search recovery
+    const typedZeroMatches = resolveHomeFilterAction({
+      selection: EMPTY_HOME_FILTER_SELECTION,
+      typedSubject: "quantum-xyz",
+      matchCount: 0,
+      singleMatchPath: null,
+      resultsHref: "/papers",
+    });
+    assert.equal(typedZeroMatches.kind, "search");
+    assert.equal(typedZeroMatches.href, "/search?q=quantum-xyz");
+    assert.equal(typedZeroMatches.label, 'Search "quantum-xyz"');
+    assert.equal(typedZeroMatches.disabled, false);
+
+    // Typed subject preserves all other active filters in /search URL
+    const hrefWithFilters = buildHomeFilterSearchHref(
+      {
+        department: "software-engineering",
+        semester: "Semester III",
+        exam: "Midterm",
+        year: 2025,
+        teacher: "Dr. Ali",
+      },
+      "Operating Systems",
+    );
+    assert.equal(
+      hrefWithFilters,
+      "/search?q=Operating+Systems&dept=software-engineering&exam=Midterm&year=2025&semester=Semester+III&teacher=Dr.+Ali",
+    );
+
+    // Active filter without typed subject still follows standard states
+    assert.deepEqual(
+      resolveHomeFilterAction({
+        selection: { ...EMPTY_HOME_FILTER_SELECTION, department: "computer-science" },
+        typedSubject: "",
+        matchCount: 0,
+        singleMatchPath: null,
+        resultsHref: "/departments/computer-science",
+      }),
+      {
+        kind: "empty-filters",
+        href: null,
+        label: "Show 0 papers",
+        disabled: true,
+      },
+    );
+    assert.deepEqual(
+      resolveHomeFilterAction({
+        selection: { ...EMPTY_HOME_FILTER_SELECTION, department: "psychology" },
+        typedSubject: "",
+        matchCount: 1,
+        singleMatchPath: "/papers/10005-sample",
+        resultsHref: "/departments/psychology",
+      }),
+      {
+        kind: "single",
+        href: "/papers/10005-sample",
+        label: "Open paper",
+        disabled: false,
+      },
+    );
+  });
+
+  it("never discards typed subject input on blur, Escape, or filter changes and keeps CTA in-flow", () => {
+    const repoRoot = findRepoRootForRegression();
+    const cardSource = fs.readFileSync(
+      path.join(repoRoot, "src", "components", "home-filter-card.tsx"),
+      "utf8",
+    );
+
+    // Only handleReset should call setSubjectInput(null); handleSelectSubject sets null on explicit selection.
+    const setNullMatches = cardSource.match(/setSubjectInput\(null\)/g) ?? [];
+    assert.equal(
+      setNullMatches.length,
+      2,
+      "setSubjectInput(null) should only appear in handleSelectSubject and handleReset",
+    );
+    // Focus must not clear selected subject label into ""
+    assert.equal(
+      /onFocus=\{\(\) => \{[^}]*setSubjectInput/.test(cardSource),
+      false,
+    );
+    // R1: no sticky bottom CTA overlay on mobile
+    assert.equal(cardSource.includes("sticky bottom-0"), false);
+    // Offers search recovery link when user types a subject query
+    assert.equal(cardSource.includes("Search all papers for"), true);
+    assert.equal(cardSource.includes("searchRecoveryHref"), true);
+  });
+
+  it("handles offline Saved open clicks and offline errors without generic error text", () => {
+    const repoRoot = findRepoRootForRegression();
+    const savedSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "saved", "saved-list.tsx"),
+      "utf8",
+    );
+    assert.equal(savedSource.includes("handleOpenSaved"), true);
+    assert.equal(savedSource.includes("offlineOpenTitle"), true);
+    assert.equal(savedSource.includes("event.preventDefault()"), true);
+    assert.equal(savedSource.includes("not cached offline"), true);
+    assert.equal(
+      (savedSource.match(/handleOpenSaved\(event, paper\.title\)/g) ?? []).length,
+      2,
+      "Both title link and Open button on Saved listings must intercept offline clicks",
+    );
+
+    const offlineSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "offline", "offline-client.tsx"),
+      "utf8",
+    );
+    assert.equal(offlineSource.includes('<a\n          href="/saved"') || offlineSource.includes('<a href="/saved"'), true);
+    assert.equal(offlineSource.includes("not cached offline"), true);
+
+    const errorSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "error.tsx"),
+      "utf8",
+    );
+    assert.equal(errorSource.includes("isOffline"), true);
+    assert.equal(errorSource.includes("currently offline"), true);
+    assert.equal(errorSource.includes("not cached offline"), true);
+  });
+
+  it("shows query-specific empty message on /search", () => {
+    const repoRoot = findRepoRootForRegression();
+    const searchSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "search", "search-client.tsx"),
+      "utf8",
+    );
+    assert.equal(
+      searchSource.includes('`No papers found for "${filters.q}"`'),
+      true,
+    );
+    assert.equal(
+      searchSource.includes('`No papers found for "${highlightTerm}"`'),
+      true,
+    );
+    assert.equal(
+      searchSource.includes('"No listings match your selected filters"'),
+      true,
+    );
+  });
+
+  it("keeps empty department recovery before filters in real DOM order with no CSS order reversal", () => {
+    const repoRoot = findRepoRootForRegression();
+    const browserSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "papers", "papers-browser.tsx"),
+      "utf8",
+    );
+
+    // No CSS order-* hacks reversing DOM vs visual focus sequence
+    assert.equal(/\border-[12]\b/.test(browserSource), false);
+    assert.equal(browserSource.includes("lg:order-1"), false);
+    assert.equal(browserSource.includes("lg:order-2"), false);
+
+    // Empty department layout renders resultsSection -> chipsSection -> filterRail in DOM order
+    const emptyBranchMatch = browserSource.match(
+      /isEmptyDepartment\s*\?\s*\(([\s\S]*?)\)\s*:\s*\(/,
+    );
+    assert.ok(emptyBranchMatch, "Expected isEmptyDepartment branch in PapersBrowser");
+    const emptyBranch = emptyBranchMatch[1];
+    const resultsIdx = emptyBranch.indexOf("{resultsSection}");
+    const chipsIdx = emptyBranch.indexOf("{chipsSection}");
+    const filterIdx = emptyBranch.indexOf("{filterRail}");
+    assert.ok(resultsIdx >= 0 && chipsIdx >= 0 && filterIdx >= 0);
+    assert.equal(
+      resultsIdx < chipsIdx && chipsIdx < filterIdx,
+      true,
+      "Expected DOM order: resultsSection -> chipsSection -> filterRail",
+    );
   });
 });

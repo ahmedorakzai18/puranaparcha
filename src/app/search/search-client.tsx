@@ -978,9 +978,10 @@ export default function SearchClient({ papers }: SearchClientProps) {
               className="text-sm text-ink-secondary"
             >
               {result.total === 0
-                ? "0 matching listings"
-                : `Showing ${startItem}–${endItem} of ${totalSummaryPhrase}`}
-              {highlightTerm ? ` for "${highlightTerm}"` : ""}
+                ? highlightTerm
+                  ? `No papers found for "${highlightTerm}"`
+                  : "0 matching listings"
+                : `Showing ${startItem}–${endItem} of ${totalSummaryPhrase}${highlightTerm ? ` for "${highlightTerm}"` : ""}`}
             </p>
 
             <div className="flex items-center gap-2">
@@ -1053,7 +1054,9 @@ export default function SearchClient({ papers }: SearchClientProps) {
                         filters.status[0] === "Real" &&
                         archiveCounts.real === 0
                       ? "No real papers have been published yet"
-                      : "No listings match your selected filters"}
+                      : filters.q
+                        ? `No papers found for "${filters.q}"`
+                        : "No listings match your selected filters"}
                 </h2>
                 <p className="max-w-xl text-sm text-ink-secondary">
                   {hasInvalidFilters
@@ -1065,7 +1068,7 @@ export default function SearchClient({ papers }: SearchClientProps) {
                       ? `Only ${formatAvailabilitySummary(archiveCounts)} ${archiveCounts.sample === 1 ? "is" : "are"} available.`
                       : archiveCounts.visible === 0
                         ? "No listings are available yet."
-                        : `The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
+                        : `${filters.q ? "Try checking your spelling or using fewer keywords. " : ""}The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
                             archiveCounts.real === 0
                               ? " No real paper files are attached yet."
                               : ""

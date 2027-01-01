@@ -717,6 +717,674 @@ export default function PapersBrowser({
   const isEmptyDepartment =
     total === 0 && Boolean(activeDepartment) && deptVisiblePapers.length === 0;
 
+  const filterRail = (
+    <aside
+      aria-label="Filter papers"
+      className="min-w-0 flex flex-col gap-3 border border-rule bg-surface p-4"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+          Filters
+        </h2>
+        {(chips.length > 0 || hasInvalidFilters) && (
+          <button
+            type="button"
+            onClick={handleClearAll}
+            className="inline-flex min-h-9 items-center px-1 text-xs font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink lg:min-h-0 lg:px-0"
+          >
+            Clear all
+          </button>
+        )}
+      </div>
+
+      <div
+        className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
+          isEmptyDepartment
+            ? "lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,0.95fr)]"
+            : "lg:grid-cols-1"
+        }`}
+      >
+        <div className="flex min-w-0 flex-col gap-1">
+          <label
+            htmlFor={deptSelectId}
+            className="text-xs font-semibold text-ink"
+          >
+            Department
+          </label>
+          <select
+            id={deptSelectId}
+            value={state.department ?? ""}
+            onChange={(event) =>
+              replaceWithPatch({
+                department: event.target.value || null,
+                page: 1,
+              })
+            }
+            className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-10"
+          >
+            <option value="">All departments</option>
+            {state.department && !activeDepartment && (
+              <option value={state.department}>
+                {state.department} (0)
+              </option>
+            )}
+            <optgroup label="Available now">
+              {availableNowDepts.map((dept) => (
+                <option
+                  key={dept.value}
+                  value={dept.value}
+                  disabled={dept.disabled && state.department !== dept.value}
+                >
+                  {dept.label} ({dept.count})
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Coming soon">
+              {comingSoonDepts.map((dept) => (
+                <option
+                  key={dept.value}
+                  value={dept.value}
+                  disabled={dept.disabled && state.department !== dept.value}
+                >
+                  {dept.label} ({dept.count})
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-1">
+          <label
+            htmlFor={semesterSelectId}
+            className="text-xs font-semibold text-ink"
+          >
+            Semester
+          </label>
+          <select
+            id={semesterSelectId}
+            value={state.semester ?? ""}
+            onChange={(event) =>
+              replaceWithPatch({
+                semester: event.target.value || null,
+                page: 1,
+              })
+            }
+            className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-10"
+          >
+            <option value="">All semesters</option>
+            {state.semester &&
+              !options.semesters.some((s) => s.value === state.semester) && (
+                <option value={state.semester}>
+                  {state.semester} (0)
+                </option>
+              )}
+            {options.semesters.map((sem) => (
+              <option
+                key={sem.value}
+                value={sem.value}
+                disabled={sem.disabled && state.semester !== sem.value}
+              >
+                {sem.label} ({sem.count})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-1">
+          <label
+            htmlFor={subjectSelectId}
+            className="text-xs font-semibold text-ink"
+          >
+            Subject
+          </label>
+          <select
+            id={subjectSelectId}
+            value={state.subject ?? ""}
+            onChange={(event) =>
+              replaceWithPatch({
+                subject: event.target.value || null,
+                page: 1,
+              })
+            }
+            className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-10"
+          >
+            <option value="">All subjects</option>
+            {state.subject &&
+              !options.subjects.some((s) => s.value === state.subject) && (
+                <option value={state.subject}>
+                  {state.subject} (0)
+                </option>
+              )}
+            {options.subjects.map((subj) => (
+              <option
+                key={subj.value}
+                value={subj.value}
+                disabled={subj.disabled && state.subject !== subj.value}
+              >
+                {subj.label} ({subj.count})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-1">
+          <label
+            htmlFor={examSelectId}
+            className="text-xs font-medium text-ink-secondary"
+          >
+            Exam
+          </label>
+          <select
+            id={examSelectId}
+            value={state.exam ?? ""}
+            onChange={(event) => {
+              const value = event.target.value;
+              const exam: ExamType | null =
+                value === "Midterm" || value === "Final" ? value : null;
+              replaceWithPatch({ exam, page: 1 });
+            }}
+            className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-background px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
+          >
+            <option value="">All exams</option>
+            {options.exams.map((exam) => (
+              <option
+                key={exam.value}
+                value={exam.value}
+                disabled={exam.disabled && state.exam !== exam.value}
+              >
+                {exam.label} ({exam.count})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-1">
+          <label
+            htmlFor={sortSelectId}
+            className="text-xs font-medium text-ink-secondary"
+          >
+            Sort by
+          </label>
+          <select
+            id={sortSelectId}
+            value={state.sort}
+            onChange={(event) =>
+              replaceWithPatch({
+                sort: event.target.value as SearchSort,
+                page: 1,
+              })
+            }
+            className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-background px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
+          >
+            {state.q && <option value="best">Best match</option>}
+            <option value="year">Year (newest)</option>
+            <option value="course">Subject (A–Z)</option>
+            <option value="recent">Recently added</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="flex min-w-0 flex-col border-t border-rule pt-2">
+        <button
+          type="button"
+          aria-expanded={isYearOpen}
+          aria-controls={isYearOpen ? yearPanelId : undefined}
+          onClick={() =>
+            setYearOpenToggle((prev) => !(prev ?? state.year !== null))
+          }
+          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:min-h-9"
+        >
+          <span className="min-w-0 truncate">Year</span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            {!isYearOpen && state.year !== null && (
+              <span className="tabular-nums text-[11px] font-semibold text-highlight-text">
+                {state.year}
+              </span>
+            )}
+            <svg
+              aria-hidden="true"
+              width="12"
+              height="12"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isYearOpen ? "rotate-180" : ""}`}
+            >
+              <path d="M4 6l4 4 4-4" />
+            </svg>
+          </span>
+        </button>
+        {isYearOpen && (
+          <div id={yearPanelId} className="pt-1.5">
+            <label htmlFor={yearSelectId} className="sr-only">
+              Year
+            </label>
+            <select
+              id={yearSelectId}
+              value={state.year !== null ? String(state.year) : ""}
+              onChange={(event) => {
+                const value = event.target.value;
+                const year = /^\d{4}$/.test(value) ? Number(value) : null;
+                replaceWithPatch({ year, page: 1 });
+              }}
+              className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-background px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
+            >
+              <option value="">All years</option>
+              {options.years.map((yr) => (
+                <option
+                  key={yr.value}
+                  value={String(yr.value)}
+                  disabled={yr.disabled && state.year !== yr.value}
+                >
+                  {yr.label} ({yr.count})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+
+      {showTeacherControl && (
+        <div className="flex min-w-0 flex-col border-t border-rule pt-2">
+          <button
+            type="button"
+            aria-expanded={isTeacherOpen}
+            aria-controls={isTeacherOpen ? teacherPanelId : undefined}
+            onClick={() =>
+              setTeacherOpenToggle((prev) => !(prev ?? Boolean(state.teacher)))
+            }
+            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:min-h-9"
+          >
+            <span className="min-w-0 truncate">Teacher</span>
+            <span className="flex min-w-0 max-w-[65%] shrink items-center gap-1.5">
+              {!isTeacherOpen && state.teacher && (
+                <span className="min-w-0 truncate text-[11px] font-semibold text-highlight-text">
+                  {state.teacher}
+                </span>
+              )}
+              <svg
+                aria-hidden="true"
+                width="12"
+                height="12"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isTeacherOpen ? "rotate-180" : ""}`}
+              >
+                <path d="M4 6l4 4 4-4" />
+              </svg>
+            </span>
+          </button>
+          {isTeacherOpen && (
+            <div id={teacherPanelId} className="pt-1.5">
+              <label htmlFor={teacherSelectId} className="sr-only">
+                Teacher
+              </label>
+              <select
+                id={teacherSelectId}
+                value={state.teacher ?? ""}
+                onChange={(event) =>
+                  replaceWithPatch({
+                    teacher: event.target.value || null,
+                    page: 1,
+                  })
+                }
+                className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-background px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
+              >
+                <option value="">All teachers</option>
+                {visibleTeachers.map((teacher) => (
+                  <option
+                    key={teacher.value}
+                    value={teacher.value}
+                    disabled={
+                      teacher.disabled && state.teacher !== teacher.value
+                    }
+                  >
+                    {teacher.label} ({teacher.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+
+  const chipsSection =
+    chips.length > 0 || hasInvalidFilters ? (
+      <div className="flex flex-wrap items-center gap-2 border border-rule bg-surface px-4 py-3">
+        {invalidQueryFilters.map((item) => (
+          <button
+            key={`invalid-${item.key}`}
+            type="button"
+            aria-label={`Remove invalid or conflicting ${item.key} filter`}
+            onClick={() => handleRemoveInvalidFilter(item.key)}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-rule-strong bg-highlight-soft px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-ink sm:min-h-7"
+          >
+            <span className="break-words">{formatInvalidFilterLabel(item)}</span>
+            <span aria-hidden="true" className="text-ink-muted">
+              &times;
+            </span>
+          </button>
+        ))}
+
+        {chips.map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            aria-label={chip.removeLabel}
+            onClick={() =>
+              replaceWithPatch({
+                [chip.key]: chip.key === "q" ? "" : null,
+                page: 1,
+              })
+            }
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-rule-strong bg-background px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-7"
+          >
+            <span className="break-words">{chip.label}</span>
+            <span aria-hidden="true" className="text-ink-muted">
+              &times;
+            </span>
+          </button>
+        ))}
+
+        <button
+          type="button"
+          onClick={handleClearAll}
+          className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink sm:min-h-7"
+        >
+          Clear all
+        </button>
+      </div>
+    ) : null;
+
+  const resultsSection = (
+    <section aria-label="Paper listings" className="flex flex-col gap-3">
+      {total === 0 ? (
+        <div className="flex flex-col items-start gap-4 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5 sm:py-7">
+          <div className="flex flex-col gap-1.5">
+            <h2 className="text-base font-semibold text-ink">
+              {zeroAnalysis?.heading ?? "No papers match these filters"}
+            </h2>
+            <p className="max-w-xl text-sm leading-relaxed text-ink-secondary">
+              {zeroAnalysis?.message ??
+                "No listings match your current selection. We never substitute unrelated papers."}
+            </p>
+          </div>
+
+          {zeroAnalysis && zeroAnalysis.semesterAlternatives.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-semibold text-ink">
+                Available in other semesters:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {zeroAnalysis.semesterAlternatives.map((alt) => (
+                  <Link
+                    key={`alt-sem-${alt.semester}`}
+                    href={alt.href}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                  >
+                    <span>Browse {alt.semester}</span>
+                    <span className="tabular-nums text-highlight-text">
+                      ({alt.summary})
+                    </span>
+                  </Link>
+                ))}
+                {activeDepartment && deptVisiblePapers.length > 0 && (
+                  <Link
+                    href={getDepartmentPath(activeDepartment.slug)}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
+                  >
+                    View all {activeDepartment.name}
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
+
+          {zeroAnalysis && zeroAnalysis.yearAlternatives.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-semibold text-ink">
+                Available years in this scope:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {zeroAnalysis.yearAlternatives.map((alt) => (
+                  <Link
+                    key={`alt-year-${alt.year}`}
+                    href={buildResultsUrl(
+                      { ...state, year: alt.year, page: 1 },
+                      visiblePapers,
+                    )}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                  >
+                    <span>View {alt.year}</span>
+                    <span className="tabular-nums text-highlight-text">
+                      ({alt.summary})
+                    </span>
+                  </Link>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => replaceWithPatch({ year: null, page: 1 })}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
+                >
+                  View all years
+                </button>
+              </div>
+            </div>
+          )}
+
+          {zeroAnalysis && zeroAnalysis.otherDepartmentOfferings.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-semibold text-ink">
+                Available in other departments:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {zeroAnalysis.otherDepartmentOfferings.map((alt) => (
+                  <Link
+                    key={`alt-dept-${alt.department.slug}`}
+                    href={alt.href}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                  >
+                    <span>
+                      View {activeSubject?.name ?? state.subject} in{" "}
+                      {alt.department.name}
+                    </span>
+                    <span className="tabular-nums text-highlight-text">
+                      ({alt.summary})
+                    </span>
+                  </Link>
+                ))}
+                {activeSubject && (
+                  <Link
+                    href={getCrossDepartmentSubjectUrl(
+                      activeSubject.slug,
+                      visiblePapers,
+                    )}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
+                  >
+                    View all {activeSubject.name} papers
+                  </Link>
+                )}
+                {activeDepartment && (
+                  <Link
+                    href={getDepartmentPath(activeDepartment.slug)}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
+                  >
+                    Browse {activeDepartment.name}
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
+
+          {hasInvalidFilters && (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-semibold text-ink">
+                Remove the flagged filter:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {invalidQueryFilters.map((item) => (
+                  <button
+                    key={`empty-${item.key}`}
+                    type="button"
+                    onClick={() => handleRemoveInvalidFilter(item.key)}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                  >
+                    <span>Remove {formatInvalidFilterLabel(item)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {recoverySuggestions.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-semibold text-ink">
+                Remove a filter to see matches:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {recoverySuggestions.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() =>
+                      replaceWithPatch({
+                        [item.key]: item.key === "q" ? "" : null,
+                        page: 1,
+                      })
+                    }
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                  >
+                    <span>Remove {item.label}</span>
+                    <span className="tabular-nums text-highlight-text">
+                      ({item.count})
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {hasAnyFilter && !isEmptyDepartment && (
+              <button
+                type="button"
+                onClick={handleClearAll}
+                className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-background px-4 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
+              >
+                Clear all filters
+              </button>
+            )}
+            {isEmptyDepartment && (
+              <Link
+                href="/papers"
+                className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-background px-4 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
+              >
+                Browse all departments
+              </Link>
+            )}
+            <Link
+              href={requestHref}
+              className="inline-flex min-h-11 items-center justify-center rounded-control bg-highlight px-4 text-sm font-semibold text-highlight-ink transition-colors hover:bg-highlight-hover sm:min-h-10"
+            >
+              Request a paper
+            </Link>
+            <Link
+              href="/contribute"
+              className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
+            >
+              Contribute
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold text-ink sm:text-base">
+              {showDeptDirectoryNow
+                ? resultCounts.real > 0 && resultCounts.sample === 0
+                  ? "All past papers"
+                  : resultCounts.sample > 0 && resultCounts.real === 0
+                    ? "All sample listings"
+                    : "All listings"
+                : "Listings"}
+            </h2>
+            {totalPages > 1 && (
+              <p className="text-xs tabular-nums text-ink-muted">
+                Page {safePage} of {totalPages}
+              </p>
+            )}
+          </div>
+
+          <ul className="divide-y divide-rule border border-rule bg-surface">
+            {pageItems.map((paper) => (
+              <PaperRow
+                key={paper.id}
+                paper={paper}
+                showDepartment={!activeDepartment}
+                showExamAndYear
+                highlightQuery={state.q || undefined}
+              />
+            ))}
+          </ul>
+
+          {totalPages > 1 && (
+            <nav
+              aria-label="Pagination"
+              className="flex flex-wrap items-center justify-between gap-3 pt-2"
+            >
+              <div className="text-xs tabular-nums text-ink-muted">
+                Showing {startIndex + 1}–
+                {Math.min(startIndex + pageSize, total)} of {total}
+              </div>
+              <div className="flex items-center gap-2">
+                {safePage > 1 ? (
+                  <Link
+                    href={buildPageHref(safePage - 1)}
+                    className="inline-flex min-h-10 items-center justify-center rounded-control border border-rule-strong bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
+                  >
+                    &larr; Previous
+                  </Link>
+                ) : (
+                  <span
+                    aria-disabled="true"
+                    className="inline-flex min-h-10 cursor-not-allowed items-center justify-center rounded-control border border-rule bg-surface-subtle px-3.5 text-xs font-medium text-ink-muted"
+                  >
+                    &larr; Previous
+                  </span>
+                )}
+
+                {safePage < totalPages ? (
+                  <Link
+                    href={buildPageHref(safePage + 1)}
+                    className="inline-flex min-h-10 items-center justify-center rounded-control border border-rule-strong bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
+                  >
+                    Next &rarr;
+                  </Link>
+                ) : (
+                  <span
+                    aria-disabled="true"
+                    className="inline-flex min-h-10 cursor-not-allowed items-center justify-center rounded-control border border-rule bg-surface-subtle px-3.5 text-xs font-medium text-ink-muted"
+                  >
+                    Next &rarr;
+                  </span>
+                )}
+              </div>
+            </nav>
+          )}
+        </>
+      )}
+    </section>
+  );
+
   return (
     <div className="flex flex-col gap-5">
       <Breadcrumbs
@@ -853,400 +1521,19 @@ export default function PapersBrowser({
         </div>
       )}
 
-      {/* Main layout: 280px left filter rail on desktop, stacked on top on mobile (empty dept recovery first) */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-8">
-        <aside
-          aria-label="Filter papers"
-          className={`min-w-0 flex flex-col gap-3 border border-rule bg-surface p-4${
-            isEmptyDepartment ? " order-2 lg:order-1" : ""
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-              Filters
-            </h2>
-            {(chips.length > 0 || hasInvalidFilters) && (
-              <button
-                type="button"
-                onClick={handleClearAll}
-                className="inline-flex min-h-9 items-center px-1 text-xs font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink lg:min-h-0 lg:px-0"
-              >
-                Clear all
-              </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              htmlFor={deptSelectId}
-              className="text-xs font-semibold text-ink"
-            >
-              Department
-            </label>
-            <select
-              id={deptSelectId}
-              value={state.department ?? ""}
-              onChange={(event) =>
-                replaceWithPatch({
-                  department: event.target.value || null,
-                  page: 1,
-                })
-              }
-              className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-10"
-            >
-              <option value="">All departments</option>
-              {state.department && !activeDepartment && (
-                <option value={state.department}>
-                  {state.department} (0)
-                </option>
-              )}
-              <optgroup label="Available now">
-                {availableNowDepts.map((dept) => (
-                  <option
-                    key={dept.value}
-                    value={dept.value}
-                    disabled={dept.disabled && state.department !== dept.value}
-                  >
-                    {dept.label} ({dept.count})
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Coming soon">
-                {comingSoonDepts.map((dept) => (
-                  <option
-                    key={dept.value}
-                    value={dept.value}
-                    disabled={dept.disabled && state.department !== dept.value}
-                  >
-                    {dept.label} ({dept.count})
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              htmlFor={semesterSelectId}
-              className="text-xs font-semibold text-ink"
-            >
-              Semester
-            </label>
-            <select
-              id={semesterSelectId}
-              value={state.semester ?? ""}
-              onChange={(event) =>
-                replaceWithPatch({
-                  semester: event.target.value || null,
-                  page: 1,
-                })
-              }
-              className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-10"
-            >
-              <option value="">All semesters</option>
-              {state.semester &&
-                !options.semesters.some((s) => s.value === state.semester) && (
-                  <option value={state.semester}>
-                    {state.semester} (0)
-                  </option>
-                )}
-              {options.semesters.map((sem) => (
-                <option
-                  key={sem.value}
-                  value={sem.value}
-                  disabled={sem.disabled && state.semester !== sem.value}
-                >
-                  {sem.label} ({sem.count})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              htmlFor={subjectSelectId}
-              className="text-xs font-semibold text-ink"
-            >
-              Subject
-            </label>
-            <select
-              id={subjectSelectId}
-              value={state.subject ?? ""}
-              onChange={(event) =>
-                replaceWithPatch({
-                  subject: event.target.value || null,
-                  page: 1,
-                })
-              }
-              className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink transition-colors hover:border-ink sm:min-h-10"
-            >
-              <option value="">All subjects</option>
-              {state.subject &&
-                !options.subjects.some((s) => s.value === state.subject) && (
-                  <option value={state.subject}>
-                    {state.subject} (0)
-                  </option>
-                )}
-              {options.subjects.map((subj) => (
-                <option
-                  key={subj.value}
-                  value={subj.value}
-                  disabled={subj.disabled && state.subject !== subj.value}
-                >
-                  {subj.label} ({subj.count})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              htmlFor={examSelectId}
-              className="text-xs font-medium text-ink-secondary"
-            >
-              Exam
-            </label>
-            <select
-              id={examSelectId}
-              value={state.exam ?? ""}
-              onChange={(event) => {
-                const value = event.target.value;
-                const exam: ExamType | null =
-                  value === "Midterm" || value === "Final" ? value : null;
-                replaceWithPatch({ exam, page: 1 });
-              }}
-              className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-background px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
-            >
-              <option value="">All exams</option>
-              {options.exams.map((exam) => (
-                <option
-                  key={exam.value}
-                  value={exam.value}
-                  disabled={exam.disabled && state.exam !== exam.value}
-                >
-                  {exam.label} ({exam.count})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              htmlFor={sortSelectId}
-              className="text-xs font-medium text-ink-secondary"
-            >
-              Sort by
-            </label>
-            <select
-              id={sortSelectId}
-              value={state.sort}
-              onChange={(event) =>
-                replaceWithPatch({
-                  sort: event.target.value as SearchSort,
-                  page: 1,
-                })
-              }
-              className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-background px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
-            >
-              {state.q && <option value="best">Best match</option>}
-              <option value="year">Year (newest)</option>
-              <option value="course">Subject (A–Z)</option>
-              <option value="recent">Recently added</option>
-            </select>
-          </div>
+      {/* Main layout: empty department places recovery BEFORE filters in both DOM and visual order */}
+      {isEmptyDepartment ? (
+        <div className="flex min-w-0 flex-col gap-5">
+          {resultsSection}
+          {chipsSection}
+          {filterRail}
         </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-8">
+          {filterRail}
 
-        <div className="flex min-w-0 flex-col border-t border-rule pt-2">
-          <button
-            type="button"
-            aria-expanded={isYearOpen}
-            aria-controls={isYearOpen ? yearPanelId : undefined}
-            onClick={() =>
-              setYearOpenToggle((prev) => !(prev ?? state.year !== null))
-            }
-            className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:min-h-9"
-          >
-            <span className="min-w-0 truncate">Year</span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              {!isYearOpen && state.year !== null && (
-                <span className="tabular-nums text-[11px] font-semibold text-highlight-text">
-                  {state.year}
-                </span>
-              )}
-              <svg
-                aria-hidden="true"
-                width="12"
-                height="12"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isYearOpen ? "rotate-180" : ""}`}
-              >
-                <path d="M4 6l4 4 4-4" />
-              </svg>
-            </span>
-          </button>
-          {isYearOpen && (
-            <div id={yearPanelId} className="pt-1.5">
-              <label htmlFor={yearSelectId} className="sr-only">
-                Year
-              </label>
-              <select
-                id={yearSelectId}
-                value={state.year !== null ? String(state.year) : ""}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  const year = /^\d{4}$/.test(value) ? Number(value) : null;
-                  replaceWithPatch({ year, page: 1 });
-                }}
-                className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-background px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
-              >
-                <option value="">All years</option>
-                {options.years.map((yr) => (
-                  <option
-                    key={yr.value}
-                    value={String(yr.value)}
-                    disabled={yr.disabled && state.year !== yr.value}
-                  >
-                    {yr.label} ({yr.count})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-
-        {showTeacherControl && (
-          <div className="flex min-w-0 flex-col border-t border-rule pt-2">
-            <button
-              type="button"
-              aria-expanded={isTeacherOpen}
-              aria-controls={isTeacherOpen ? teacherPanelId : undefined}
-              onClick={() =>
-                setTeacherOpenToggle((prev) => !(prev ?? Boolean(state.teacher)))
-              }
-              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:min-h-9"
-            >
-              <span className="min-w-0 truncate">Teacher</span>
-              <span className="flex min-w-0 max-w-[65%] shrink items-center gap-1.5">
-                {!isTeacherOpen && state.teacher && (
-                  <span className="min-w-0 truncate text-[11px] font-semibold text-highlight-text">
-                    {state.teacher}
-                  </span>
-                )}
-                <svg
-                  aria-hidden="true"
-                  width="12"
-                  height="12"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isTeacherOpen ? "rotate-180" : ""}`}
-                >
-                  <path d="M4 6l4 4 4-4" />
-                </svg>
-              </span>
-            </button>
-            {isTeacherOpen && (
-              <div id={teacherPanelId} className="pt-1.5">
-                <label htmlFor={teacherSelectId} className="sr-only">
-                  Teacher
-                </label>
-                <select
-                  id={teacherSelectId}
-                  value={state.teacher ?? ""}
-                  onChange={(event) =>
-                    replaceWithPatch({
-                      teacher: event.target.value || null,
-                      page: 1,
-                    })
-                  }
-                  className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-background px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
-                >
-                  <option value="">All teachers</option>
-                  {visibleTeachers.map((teacher) => (
-                    <option
-                      key={teacher.value}
-                      value={teacher.value}
-                      disabled={
-                        teacher.disabled && state.teacher !== teacher.value
-                      }
-                    >
-                      {teacher.label} ({teacher.count})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-        )}
-        </aside>
-
-        <div
-          className={`flex min-w-0 flex-col gap-5${
-            isEmptyDepartment ? " order-1 lg:order-2" : ""
-          }`}
-        >
-          {/* Active filter chips */}
-          {(chips.length > 0 || hasInvalidFilters) && (
-            <div
-              className={`flex flex-wrap items-center gap-2 border border-rule bg-surface px-4 py-3${
-                isEmptyDepartment ? " order-2" : ""
-              }`}
-            >
-              {invalidQueryFilters.map((item) => (
-                <button
-                  key={`invalid-${item.key}`}
-                  type="button"
-                  aria-label={`Remove invalid or conflicting ${item.key} filter`}
-                  onClick={() => handleRemoveInvalidFilter(item.key)}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-rule-strong bg-highlight-soft px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-ink sm:min-h-7"
-                >
-                  <span className="break-words">
-                    {formatInvalidFilterLabel(item)}
-                  </span>
-                  <span aria-hidden="true" className="text-ink-muted">
-                    &times;
-                  </span>
-                </button>
-              ))}
-
-              {chips.map((chip) => (
-                <button
-                  key={chip.key}
-                  type="button"
-                  aria-label={chip.removeLabel}
-                  onClick={() =>
-                    replaceWithPatch({
-                      [chip.key]: chip.key === "q" ? "" : null,
-                      page: 1,
-                    })
-                  }
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-rule-strong bg-background px-3 py-1 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-7"
-                >
-                  <span className="break-words">{chip.label}</span>
-                  <span aria-hidden="true" className="text-ink-muted">
-                    &times;
-                  </span>
-                </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={handleClearAll}
-                className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink sm:min-h-7"
-              >
-                Clear all
-              </button>
-            </div>
-          )}
+          <div className="flex min-w-0 flex-col gap-5">
+            {chipsSection}
 
       {/* Quick department directory on unfiltered /papers */}
       {showDeptDirectoryNow && (
@@ -1410,290 +1697,10 @@ export default function PapersBrowser({
         </section>
       )}
 
-      {/* Results list or zero-match recovery */}
-      <section
-        aria-label="Paper listings"
-        className={`flex flex-col gap-3${isEmptyDepartment ? " order-1" : ""}`}
-      >
-        {total === 0 ? (
-          <div className="flex flex-col items-start gap-4 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5 sm:py-7">
-            <div className="flex flex-col gap-1.5">
-              <h2 className="text-base font-semibold text-ink">
-                {zeroAnalysis?.heading ?? "No papers match these filters"}
-              </h2>
-              <p className="max-w-xl text-sm leading-relaxed text-ink-secondary">
-                {zeroAnalysis?.message ??
-                  "No listings match your current selection. We never substitute unrelated papers."}
-              </p>
-            </div>
-
-            {zeroAnalysis && zeroAnalysis.semesterAlternatives.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <p className="text-xs font-semibold text-ink">
-                  Available in other semesters:
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {zeroAnalysis.semesterAlternatives.map((alt) => (
-                    <Link
-                      key={`alt-sem-${alt.semester}`}
-                      href={alt.href}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
-                    >
-                      <span>Browse {alt.semester}</span>
-                      <span className="tabular-nums text-highlight-text">
-                        ({alt.summary})
-                      </span>
-                    </Link>
-                  ))}
-                  {activeDepartment && deptVisiblePapers.length > 0 && (
-                    <Link
-                      href={getDepartmentPath(activeDepartment.slug)}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
-                    >
-                      View all {activeDepartment.name}
-                    </Link>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {zeroAnalysis && zeroAnalysis.yearAlternatives.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <p className="text-xs font-semibold text-ink">
-                  Available years in this scope:
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {zeroAnalysis.yearAlternatives.map((alt) => (
-                    <Link
-                      key={`alt-year-${alt.year}`}
-                      href={buildResultsUrl(
-                        { ...state, year: alt.year, page: 1 },
-                        visiblePapers,
-                      )}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
-                    >
-                      <span>View {alt.year}</span>
-                      <span className="tabular-nums text-highlight-text">
-                        ({alt.summary})
-                      </span>
-                    </Link>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => replaceWithPatch({ year: null, page: 1 })}
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
-                  >
-                    View all years
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {zeroAnalysis &&
-              zeroAnalysis.otherDepartmentOfferings.length > 0 && (
-                <div className="flex flex-col gap-2">
-                  <p className="text-xs font-semibold text-ink">
-                    Available in other departments:
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {zeroAnalysis.otherDepartmentOfferings.map((alt) => (
-                      <Link
-                        key={`alt-dept-${alt.department.slug}`}
-                        href={alt.href}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
-                      >
-                        <span>
-                          View {activeSubject?.name ?? state.subject} in{" "}
-                          {alt.department.name}
-                        </span>
-                        <span className="tabular-nums text-highlight-text">
-                          ({alt.summary})
-                        </span>
-                      </Link>
-                    ))}
-                    {activeSubject && (
-                      <Link
-                        href={getCrossDepartmentSubjectUrl(
-                          activeSubject.slug,
-                          visiblePapers,
-                        )}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
-                      >
-                        View all {activeSubject.name} papers
-                      </Link>
-                    )}
-                    {activeDepartment && (
-                      <Link
-                        href={getDepartmentPath(activeDepartment.slug)}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule bg-surface px-3 text-xs font-medium text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9"
-                      >
-                        Browse {activeDepartment.name}
-                      </Link>
-                    )}
-                  </div>
-                </div>
-              )}
-
-            {hasInvalidFilters && (
-              <div className="flex flex-col gap-2">
-                <p className="text-xs font-semibold text-ink">
-                  Remove the flagged filter:
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {invalidQueryFilters.map((item) => (
-                    <button
-                      key={`empty-${item.key}`}
-                      type="button"
-                      onClick={() => handleRemoveInvalidFilter(item.key)}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
-                    >
-                      <span>Remove {formatInvalidFilterLabel(item)}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {recoverySuggestions.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <p className="text-xs font-semibold text-ink">
-                  Remove a filter to see matches:
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {recoverySuggestions.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() =>
-                        replaceWithPatch({
-                          [item.key]: item.key === "q" ? "" : null,
-                          page: 1,
-                        })
-                      }
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
-                    >
-                      <span>Remove {item.label}</span>
-                      <span className="tabular-nums text-highlight-text">
-                        ({item.count})
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              {hasAnyFilter && !isEmptyDepartment && (
-                <button
-                  type="button"
-                  onClick={handleClearAll}
-                  className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-background px-4 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
-                >
-                  Clear all filters
-                </button>
-              )}
-              {isEmptyDepartment && (
-                <Link
-                  href="/papers"
-                  className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-background px-4 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
-                >
-                  Browse all departments
-                </Link>
-              )}
-              <Link
-                href={requestHref}
-                className="inline-flex min-h-11 items-center justify-center rounded-control bg-highlight px-4 text-sm font-semibold text-highlight-ink transition-colors hover:bg-highlight-hover sm:min-h-10"
-              >
-                Request a paper
-              </Link>
-              <Link
-                href="/contribute"
-                className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
-              >
-                Contribute
-              </Link>
-            </div>
+            {resultsSection}
           </div>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold text-ink sm:text-base">
-                {showDeptDirectoryNow
-                  ? resultCounts.real > 0 && resultCounts.sample === 0
-                    ? "All past papers"
-                    : resultCounts.sample > 0 && resultCounts.real === 0
-                      ? "All sample listings"
-                      : "All listings"
-                  : "Listings"}
-              </h2>
-              {totalPages > 1 && (
-                <p className="text-xs tabular-nums text-ink-muted">
-                  Page {safePage} of {totalPages}
-                </p>
-              )}
-            </div>
-
-            <ul className="divide-y divide-rule border border-rule bg-surface">
-              {pageItems.map((paper) => (
-                <PaperRow
-                  key={paper.id}
-                  paper={paper}
-                  showDepartment={!activeDepartment}
-                  showExamAndYear
-                  highlightQuery={state.q || undefined}
-                />
-              ))}
-            </ul>
-
-            {totalPages > 1 && (
-              <nav
-                aria-label="Pagination"
-                className="flex flex-wrap items-center justify-between gap-3 pt-2"
-              >
-                <div className="text-xs tabular-nums text-ink-muted">
-                  Showing {startIndex + 1}–
-                  {Math.min(startIndex + pageSize, total)} of {total}
-                </div>
-                <div className="flex items-center gap-2">
-                  {safePage > 1 ? (
-                    <Link
-                      href={buildPageHref(safePage - 1)}
-                      className="inline-flex min-h-10 items-center justify-center rounded-control border border-rule-strong bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
-                    >
-                      &larr; Previous
-                    </Link>
-                  ) : (
-                    <span
-                      aria-disabled="true"
-                      className="inline-flex min-h-10 cursor-not-allowed items-center justify-center rounded-control border border-rule bg-surface-subtle px-3.5 text-xs font-medium text-ink-muted"
-                    >
-                      &larr; Previous
-                    </span>
-                  )}
-
-                  {safePage < totalPages ? (
-                    <Link
-                      href={buildPageHref(safePage + 1)}
-                      className="inline-flex min-h-10 items-center justify-center rounded-control border border-rule-strong bg-surface px-3.5 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle"
-                    >
-                      Next &rarr;
-                    </Link>
-                  ) : (
-                    <span
-                      aria-disabled="true"
-                      className="inline-flex min-h-10 cursor-not-allowed items-center justify-center rounded-control border border-rule bg-surface-subtle px-3.5 text-xs font-medium text-ink-muted"
-                    >
-                      Next &rarr;
-                    </span>
-                  )}
-                </div>
-              </nav>
-            )}
-          </>
-        )}
-      </section>
         </div>
-      </div>
+      )}
     </div>
   );
 }

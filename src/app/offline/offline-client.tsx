@@ -60,12 +60,12 @@ export default function OfflineClient() {
         >
           Retry connection
         </button>
-        <Link
+        <a
           href="/saved"
           className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 text-sm font-medium text-ink hover:border-ink hover:bg-surface-subtle sm:min-h-10"
         >
           Open Saved on this device
-        </Link>
+        </a>
         <Link
           href="/"
           className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 text-sm font-medium text-ink hover:border-ink hover:bg-surface-subtle sm:min-h-10"

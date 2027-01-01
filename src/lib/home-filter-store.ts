@@ -1,4 +1,5 @@
 import type { FilterSelection } from "./filters";
+import { buildSearchHref } from "./search";
 
 export const HOME_FILTER_STORAGE_KEY = "purana-parcha-home-filters";
 
@@ -28,6 +29,118 @@ export function hasAnyHomeFilter(selection: FilterSelection): boolean {
     (selection.year !== null && selection.year !== undefined) ||
     Boolean(selection.teacher)
   );
+}
+
+export type HomeFilterAction =
+  | {
+      kind: "browse-all";
+      href: "/papers";
+      label: "Browse all";
+      disabled: false;
+    }
+  | {
+      kind: "search";
+      href: string;
+      label: string;
+      disabled: false;
+    }
+  | {
+      kind: "single";
+      href: string;
+      label: "Open paper";
+      disabled: false;
+    }
+  | {
+      kind: "results";
+      href: string;
+      label: string;
+      disabled: false;
+    }
+  | {
+      kind: "empty-filters";
+      href: null;
+      label: "Show 0 papers";
+      disabled: true;
+    };
+
+/**
+ * Builds a /search URL that preserves a typed subject query along with any
+ * active homepage filter selections (never discarding user input).
+ */
+export function buildHomeFilterSearchHref(
+  selection: FilterSelection,
+  typedSubject: string,
+): string {
+  return buildSearchHref({
+    q: typedSubject.trim(),
+    dept: selection.department ? [selection.department] : [],
+    semester: selection.semester ? [selection.semester] : [],
+    exam: selection.exam ? [selection.exam] : [],
+    year:
+      selection.year !== null && selection.year !== undefined
+        ? [selection.year]
+        : [],
+    teacher: selection.teacher ? [selection.teacher] : [],
+  });
+}
+
+/**
+ * Resolves the homepage filter card CTA label and destination.
+ * "Browse all" is returned ONLY when both filter selections and typed subject
+ * text are empty. A typed subject query always routes to /search for recovery.
+ */
+export function resolveHomeFilterAction(input: {
+  selection: FilterSelection;
+  typedSubject: string;
+  matchCount: number;
+  singleMatchPath: string | null;
+  resultsHref: string;
+}): HomeFilterAction {
+  const trimmedSubject = input.typedSubject.trim();
+  if (trimmedSubject) {
+    const label =
+      input.matchCount === 0
+        ? `Search "${trimmedSubject}"`
+        : input.matchCount === 1
+          ? "Search 1 paper"
+          : `Search ${input.matchCount} papers`;
+    return {
+      kind: "search",
+      href: buildHomeFilterSearchHref(input.selection, trimmedSubject),
+      label,
+      disabled: false,
+    };
+  }
+  if (!hasAnyHomeFilter(input.selection)) {
+    return {
+      kind: "browse-all",
+      href: "/papers",
+      label: "Browse all",
+      disabled: false,
+    };
+  }
+  if (input.matchCount === 0) {
+    return {
+      kind: "empty-filters",
+      href: null,
+      label: "Show 0 papers",
+      disabled: true,
+    };
+  }
+  if (input.matchCount === 1 && input.singleMatchPath) {
+    return {
+      kind: "single",
+      href: input.singleMatchPath,
+      label: "Open paper",
+      disabled: false,
+    };
+  }
+  return {
+    kind: "results",
+    href: input.resultsHref,
+    label: `Show ${input.matchCount} papers`,
+    disabled: false,
+  };
 }
 
 export function normalizeHomeFilterSelection(

@@ -20,10 +20,13 @@ import {
 } from "@/lib/filters";
 import { buildResultsUrl } from "@/lib/paper-routes";
 import {
+  buildHomeFilterSearchHref,
   hasAnyHomeFilter,
   homeFilterStore,
   parseHomeFilterSelection,
+  resolveHomeFilterAction,
 } from "@/lib/home-filter-store";
+import { scorePaperForQuery } from "@/lib/search";
 
 function pruneIncompatible(
   next: FilterSelection,
@@ -104,7 +107,10 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
     [selection, papers],
   );
 
-  const hasActiveFilter = hasAnyHomeFilter(selection);
+  const hasFilterFields = hasAnyHomeFilter(selection);
+  const typedSubject = subjectInput !== null ? subjectInput.trim() : "";
+  const hasTypedSubject = typedSubject.length > 0;
+  const hasActiveFilter = hasFilterFields || hasTypedSubject;
 
   const availableNowDepts = useMemo(() => {
     return options.departments
@@ -164,6 +170,36 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
     );
   }, [options.teachers, selection.teacher]);
 
+  const effectiveMatchCount = useMemo(() => {
+    if (!hasTypedSubject) return matchSummary.count;
+    return matchSummary.papers.filter(
+      (paper) => scorePaperForQuery(paper, typedSubject).matched,
+    ).length;
+  }, [hasTypedSubject, matchSummary, typedSubject]);
+
+  const searchRecoveryHref = useMemo(
+    () => buildHomeFilterSearchHref(selection, typedSubject),
+    [selection, typedSubject],
+  );
+
+  const ctaAction = useMemo(
+    () =>
+      resolveHomeFilterAction({
+        selection,
+        typedSubject,
+        matchCount: effectiveMatchCount,
+        singleMatchPath: matchSummary.singleMatchPath,
+        resultsHref: buildResultsUrl(selection, papers),
+      }),
+    [
+      selection,
+      typedSubject,
+      effectiveMatchCount,
+      matchSummary.singleMatchPath,
+      papers,
+    ],
+  );
+
   function updateSelection(next: FilterSelection) {
     homeFilterStore.write(next);
   }
@@ -174,7 +210,6 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
       "department",
       papers,
     );
-    if (!next.subject) setSubjectInput(null);
     updateSelection(next);
   }
 
@@ -184,7 +219,6 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
       "semester",
       papers,
     );
-    if (!next.subject) setSubjectInput(null);
     updateSelection(next);
   }
 
@@ -215,7 +249,6 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
     if (event.key === "Escape") {
       setIsSubjectOpen(false);
       setActiveSubjectIndex(-1);
-      setSubjectInput(null);
       return;
     }
     if (event.key === "ArrowDown") {
@@ -258,17 +291,26 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
         ?.scrollIntoView({ block: "nearest" });
       return;
     }
-    if (event.key === "Enter" && isSubjectOpen) {
+    if (event.key === "Enter") {
       const activeItem =
-        activeSubjectIndex >= 0
+        isSubjectOpen && activeSubjectIndex >= 0
           ? subjectResults[activeSubjectIndex]
           : undefined;
       if (activeItem && !activeItem.disabled) {
         event.preventDefault();
         handleSelectSubject(activeItem.slug);
-      } else if (subjectResults.length === 1 && !subjectResults[0].disabled) {
+      } else if (
+        isSubjectOpen &&
+        subjectResults.length === 1 &&
+        !subjectResults[0].disabled
+      ) {
         event.preventDefault();
         handleSelectSubject(subjectResults[0].slug);
+      } else if (hasTypedSubject) {
+        event.preventDefault();
+        setIsSubjectOpen(false);
+        setActiveSubjectIndex(-1);
+        router.push(searchRecoveryHref);
       }
     }
   }
@@ -304,28 +346,17 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   }
 
   function handleApply() {
-    if (!hasActiveFilter) {
-      router.push("/papers");
-      return;
-    }
-    if (matchSummary.count === 0) return;
-    if (matchSummary.count === 1 && matchSummary.singleMatchPath) {
-      router.push(matchSummary.singleMatchPath);
-      return;
-    }
-    router.push(buildResultsUrl(selection, papers));
+    if (ctaAction.disabled || !ctaAction.href) return;
+    router.push(ctaAction.href);
   }
 
-  const countLabel =
-    matchSummary.count === 1
+  const countLabel = hasTypedSubject
+    ? effectiveMatchCount === 1
+      ? `1 paper matches "${typedSubject}"`
+      : `${effectiveMatchCount} papers match "${typedSubject}"`
+    : effectiveMatchCount === 1
       ? "1 paper matches"
-      : `${matchSummary.count} papers match`;
-
-  const ctaLabel = !hasActiveFilter
-    ? "Browse all"
-    : matchSummary.count === 1
-      ? "Open paper"
-      : `Show ${matchSummary.count} papers`;
+      : `${effectiveMatchCount} papers match`;
 
   const activeDescendant =
     isSubjectOpen &&
@@ -440,7 +471,6 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
               }
               setIsSubjectOpen(false);
               setActiveSubjectIndex(-1);
-              setSubjectInput(null);
             }}
           >
             <label
@@ -463,16 +493,13 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
                 value={displayedSubjectValue}
                 onFocus={() => {
                   setIsSubjectOpen(true);
-                  if (selection.subject && subjectInput === null) {
-                    setSubjectInput("");
-                  }
                 }}
                 onChange={(event) => {
                   const val = event.target.value;
                   setSubjectInput(val);
                   setIsSubjectOpen(true);
                   setActiveSubjectIndex(-1);
-                  if (val.trim() === "" && selection.subject) {
+                  if (selection.subject) {
                     updateSelection({ ...selection, subject: null });
                   }
                 }}
@@ -507,52 +534,89 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
             </div>
 
             {isSubjectOpen && (
-              <ul
-                id={listboxId}
-                role="listbox"
-                aria-label="Matching subjects"
-                className="absolute top-full left-0 z-30 mt-1 max-h-60 w-full overflow-y-auto divide-y divide-rule border border-rule-strong bg-surface shadow-sm"
-              >
-                {subjectResults.length === 0 ? (
-                  <li className="px-3 py-2.5 text-xs text-ink-muted">
-                    No matching subjects
-                  </li>
-                ) : (
-                  subjectResults.map((item, idx) => {
-                    const isSelected = selection.subject === item.slug;
-                    const isActive = idx === activeSubjectIndex;
-                    return (
-                      <li
-                        key={item.slug}
-                        id={`${listboxId}-opt-${idx}`}
-                        role="option"
-                        aria-selected={isSelected}
-                        aria-disabled={item.disabled || undefined}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => {
-                          if (!item.disabled) {
-                            handleSelectSubject(item.slug);
-                          }
-                        }}
-                        className={`flex min-h-11 items-center justify-between gap-2 px-3 py-2 text-sm sm:min-h-9 ${
-                          item.disabled
-                            ? "cursor-not-allowed text-ink-muted opacity-65"
-                            : isActive
-                              ? "cursor-pointer bg-highlight-soft text-ink"
-                              : isSelected
-                                ? "cursor-pointer bg-surface-subtle font-medium text-ink"
-                                : "cursor-pointer text-ink hover:bg-surface-subtle"
-                        }`}
-                      >
-                        <span className="min-w-0 break-words">{item.label}</span>
-                        <span className="shrink-0 text-xs tabular-nums text-ink-muted">
-                          ({item.count})
-                        </span>
-                      </li>
-                    );
-                  })
+              <div className="absolute top-full left-0 z-30 mt-1 w-full border border-rule-strong bg-surface shadow-sm">
+                <ul
+                  id={listboxId}
+                  role="listbox"
+                  aria-label="Matching subjects"
+                  className="max-h-60 w-full overflow-y-auto divide-y divide-rule"
+                >
+                  {subjectResults.length === 0 ? (
+                    <li className="px-3 py-2.5 text-xs text-ink-muted">
+                      No matching subjects for &ldquo;{typedSubject}&rdquo;
+                    </li>
+                  ) : (
+                    subjectResults.map((item, idx) => {
+                      const isSelected = selection.subject === item.slug;
+                      const isActive = idx === activeSubjectIndex;
+                      return (
+                        <li
+                          key={item.slug}
+                          id={`${listboxId}-opt-${idx}`}
+                          role="option"
+                          aria-selected={isSelected}
+                          aria-disabled={item.disabled || undefined}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => {
+                            if (!item.disabled) {
+                              handleSelectSubject(item.slug);
+                            }
+                          }}
+                          className={`flex min-h-11 items-center justify-between gap-2 px-3 py-2 text-sm sm:min-h-9 ${
+                            item.disabled
+                              ? "cursor-not-allowed text-ink-muted opacity-65"
+                              : isActive
+                                ? "cursor-pointer bg-highlight-soft text-ink"
+                                : isSelected
+                                  ? "cursor-pointer bg-surface-subtle font-medium text-ink"
+                                  : "cursor-pointer text-ink hover:bg-surface-subtle"
+                          }`}
+                        >
+                          <span className="min-w-0 break-words">
+                            {item.label}
+                          </span>
+                          <span className="shrink-0 text-xs tabular-nums text-ink-muted">
+                            ({item.count})
+                          </span>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+                {hasTypedSubject && (
+                  <div className="border-t border-rule bg-surface-subtle px-3 py-2">
+                    <Link
+                      href={searchRecoveryHref}
+                      onClick={() => {
+                        setIsSubjectOpen(false);
+                        setActiveSubjectIndex(-1);
+                      }}
+                      className="inline-flex min-h-9 w-full items-center justify-between gap-2 text-xs font-medium text-highlight-text hover:underline"
+                    >
+                      <span className="min-w-0 break-words">
+                        Search all papers for &ldquo;{typedSubject}&rdquo;
+                      </span>
+                      <span aria-hidden="true" className="shrink-0">
+                        &rarr;
+                      </span>
+                    </Link>
+                  </div>
                 )}
-              </ul>
+              </div>
+            )}
+
+            {!isSubjectOpen && hasTypedSubject && !selection.subject && (
+              <p className="text-xs leading-snug text-ink-secondary">
+                {subjectResults.length === 0
+                  ? "No matching subject option. "
+                  : "Using typed query. "}
+                <Link
+                  href={searchRecoveryHref}
+                  className="font-medium text-highlight-text underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
+                >
+                  Search &ldquo;{typedSubject}&rdquo;
+                </Link>
+              </p>
             )}
           </div>
         </div>
@@ -717,10 +781,10 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
           <button
             type="button"
             onClick={handleApply}
-            disabled={hasActiveFilter && matchSummary.count === 0}
+            disabled={ctaAction.disabled}
             className="inline-flex min-h-11 w-full items-center justify-center rounded-control bg-highlight px-5 py-2 text-sm font-semibold text-highlight-ink transition-colors hover:bg-highlight-hover disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-muted sm:min-h-10 sm:w-auto lg:w-full"
           >
-            {ctaLabel}
+            {ctaAction.label}
           </button>
         </div>
 
