@@ -908,7 +908,8 @@ export function toPublicPaper(
     id: paper.id,
     legacyId: paper.legacyId,
     slug: paper.slug,
-    institute: paper.institute,
+    // Keep public UI university-independent while preserving raw catalog keys.
+    institute: "",
     title: paper.title,
     department: paper.department,
     courseCode: paper.courseCode,

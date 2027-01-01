@@ -35,7 +35,7 @@ const CHANGELOG_ENTRIES = [
     title: "Purana Parcha rename and department archive redesign",
     items: [
       "Renamed the project from PaperHub to Purana Parcha with updated tagline and live URL (puranaparcha.vercel.app).",
-      "Redesigned the archive as a department-by-department browser with 13 alphabetical IMSciences departments.",
+      "Redesigned the archive as a department-by-department browser with 13 alphabetical departments.",
       "Added step-by-step Department -> Exam type -> Year browsing (latest year first) with 12 clearly labelled Software Engineering Semester III sample listings.",
       "Added light and dark mode theme toggle with local storage persistence.",
     ],

@@ -10,8 +10,6 @@ import {
   getSemesterByValue,
 } from "@/lib/catalog";
 
-const DEFAULT_INSTITUTE = "IMSciences Peshawar";
-const OTHER_INSTITUTE_OPTION = "Other institute";
 const OTHER_DEPARTMENT_OPTION = "Other";
 const NOT_SURE_OPTION = "Not sure";
 
@@ -83,8 +81,7 @@ export default function RequestForm() {
   const [stepTransitionCount, setStepTransitionCount] = useState(0);
 
   // Step 1
-  const [instituteOption, setInstituteOption] = useState(DEFAULT_INSTITUTE);
-  const [otherInstitute, setOtherInstitute] = useState("");
+  const [institute, setInstitute] = useState("");
   const [departmentOption, setDepartmentOption] = useState(initialDeptSlug);
   const [otherDepartment, setOtherDepartment] = useState("");
   const [course, setCourse] = useState(initialCourse);
@@ -126,13 +123,6 @@ export default function RequestForm() {
     }
   }
 
-  function getResolvedInstitute(): string {
-    if (instituteOption === OTHER_INSTITUTE_OPTION) {
-      return otherInstitute.trim();
-    }
-    return instituteOption.trim();
-  }
-
   function getResolvedDepartment(): string {
     if (departmentOption === OTHER_DEPARTMENT_OPTION) {
       return otherDepartment.trim();
@@ -143,7 +133,7 @@ export default function RequestForm() {
     return match ? match.name : departmentOption.trim();
   }
 
-  const resolvedInstitute = getResolvedInstitute();
+  const resolvedInstitute = institute.trim();
   const resolvedDepartment = getResolvedDepartment();
   const trimmedCourse = course.trim();
   const realYear = year && year !== NOT_SURE_OPTION ? year : "";
@@ -379,38 +369,15 @@ export default function RequestForm() {
               Institute{" "}
               <span className="font-normal text-ink-muted">(optional)</span>
             </label>
-            <select
+            <input
               id="request-institute"
-              value={instituteOption}
-              onChange={(event) => setInstituteOption(event.target.value)}
-              className="min-h-11 rounded-control border border-rule-strong bg-background px-3 py-2 text-sm text-ink"
-            >
-              <option value={DEFAULT_INSTITUTE}>{DEFAULT_INSTITUTE}</option>
-              <option value={OTHER_INSTITUTE_OPTION}>
-                {OTHER_INSTITUTE_OPTION}
-              </option>
-            </select>
+              type="text"
+              value={institute}
+              onChange={(event) => setInstitute(event.target.value)}
+              placeholder="Type your university or college name"
+              className="min-h-11 rounded-control border border-rule-strong bg-background px-3 py-2 text-sm text-ink placeholder:text-ink-muted"
+            />
           </div>
-
-          {instituteOption === OTHER_INSTITUTE_OPTION && (
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="request-other-institute"
-                className="text-sm font-medium text-ink"
-              >
-                Institute name{" "}
-                <span className="font-normal text-ink-muted">(optional)</span>
-              </label>
-              <input
-                id="request-other-institute"
-                type="text"
-                value={otherInstitute}
-                onChange={(event) => setOtherInstitute(event.target.value)}
-                placeholder="Type your university or college name"
-                className="min-h-11 rounded-control border border-rule-strong bg-background px-3 py-2 text-sm text-ink placeholder:text-ink-muted"
-              />
-            </div>
-          )}
 
           <div className="flex flex-col gap-1.5">
             <label

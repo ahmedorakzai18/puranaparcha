@@ -375,7 +375,7 @@ describe("Phase 2 & 6: Titles, descriptions, and OG/Twitter metadata", () => {
       buildCoursePageTitle("Data Structures", "Software Engineering"),
       buildCourseExamPageTitle("Data Structures", "Midterm"),
     ];
-    assert.equal(titles[0], `${SITE_NAME} | IMSciences Past Papers`);
+    assert.equal(titles[0], `${SITE_NAME} | University Past Papers`);
     assert.equal(titles[1], `Software Engineering Past Papers | ${SITE_NAME}`);
     assert.equal(
       titles[2],

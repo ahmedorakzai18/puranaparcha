@@ -83,7 +83,7 @@ export default function Home() {
         </h1>
 
         <p className="max-w-2xl text-sm leading-relaxed text-ink-secondary sm:text-[15px]">
-          Find IMSciences past papers by department, semester, subject, and exam
+          Find university past papers by department, semester, subject, and exam
           type.
         </p>
 
@@ -257,7 +257,7 @@ export default function Home() {
             </summary>
             <p className="pt-2 pb-1 text-sm leading-relaxed text-ink-secondary">
               {SITE_NAME} is a student-built archive organized to help
-              IMSciences Peshawar students browse past exam papers by
+              university students browse past exam papers by
               department, semester, subject, exam type, and year in one clean
               place.
             </p>
@@ -265,7 +265,7 @@ export default function Home() {
 
           <details className="group px-4 py-3 sm:px-5">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-1 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
-              <span>Is {SITE_NAME} officially affiliated with IMSciences?</span>
+              <span>Is {SITE_NAME} officially affiliated with any university?</span>
               <span
                 aria-hidden="true"
                 className="shrink-0 text-ink-muted transition-transform group-open:rotate-45"

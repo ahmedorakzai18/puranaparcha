@@ -52,7 +52,7 @@ export default function AboutPage() {
           <p>
             {SITE_NAME} is a student-built archive organized to help university
             students find past papers department by department, starting with{" "}
-            {DEPARTMENTS.length} departments at IMSciences Peshawar. Instead of
+            {DEPARTMENTS.length} departments. Instead of
             hunting through chat threads and scattered folders, students can
             pick their department, exam type (Midterm or Final), and year in
             order.

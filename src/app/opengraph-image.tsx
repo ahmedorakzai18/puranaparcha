@@ -124,7 +124,7 @@ export default function Image() {
               flexShrink: 0,
             }}
           >
-            IMSciences
+            Independent
           </div>
         </div>
       </div>

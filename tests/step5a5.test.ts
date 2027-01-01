@@ -539,6 +539,8 @@ describe("Step 5A.5: Formatter edges, SHA validation, leak check, and import bou
       "verifiedBy",
       "confidenceNotes",
       "X-Amz",
+      "IMSciences",
+      "Peshawar",
     ]) {
       assert.equal(serialized.includes(secret), false, `PublicPaper leaked ${secret}`);
       assert.equal(page.includes(secret), false, `page.tsx leaked ${secret}`);

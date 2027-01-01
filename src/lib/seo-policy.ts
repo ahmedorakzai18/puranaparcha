@@ -398,7 +398,7 @@ export function buildDeptExamYearMetadataDescription(
 }
 
 export function buildHomePageTitle(): string {
-  return `${SITE_NAME} | IMSciences Past Papers`;
+  return `${SITE_NAME} | University Past Papers`;
 }
 
 export function buildDepartmentPageTitle(departmentName: string): string {

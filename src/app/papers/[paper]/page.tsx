@@ -185,7 +185,7 @@ export default async function PaperDetailPage({
   const validSha256 = isValidSha256(paper.sha256) ? paper.sha256 : null;
 
   const subtitleParts = [
-    paper.institute,
+    paper.institute.trim() || null,
     departmentName,
     paper.semester && paper.semester.trim() ? formatSemester(paper.semester) : null,
   ].filter(Boolean);
@@ -301,12 +301,14 @@ export default async function PaperDetailPage({
               <dt className="text-xs text-ink-muted">Paper ID</dt>
               <dd className="font-mono font-medium text-ink">#{paper.id}</dd>
             </div>
-            <div className="bg-surface px-4 py-3">
-              <dt className="text-xs text-ink-muted">Institute</dt>
-              <dd className="font-medium text-ink break-words">
-                {paper.institute}
-              </dd>
-            </div>
+            {paper.institute.trim() ? (
+              <div className="bg-surface px-4 py-3">
+                <dt className="text-xs text-ink-muted">Institute</dt>
+                <dd className="font-medium text-ink break-words">
+                  {paper.institute}
+                </dd>
+              </div>
+            ) : null}
             <div className="bg-surface px-4 py-3">
               <dt className="text-xs text-ink-muted">Department</dt>
               <dd className="font-medium text-ink break-words">
