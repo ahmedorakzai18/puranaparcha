@@ -149,7 +149,7 @@ export default function HeaderSearchPanel({
             aria-expanded={hasSuggestions}
             aria-controls={hasSuggestions ? listboxId : undefined}
             aria-activedescendant={activeItem?.id}
-            placeholder="Search department, semester, course, exam, or paper"
+            placeholder="Search past papers"
             className="min-h-11 min-w-0 flex-1 basis-56 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink placeholder:text-ink-muted"
           />
           <div className="flex shrink-0 items-stretch gap-1.5">

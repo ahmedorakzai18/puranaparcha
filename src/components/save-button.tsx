@@ -18,8 +18,8 @@ export default function SaveButton({
 
   const baseClass =
     variant === "default"
-      ? "inline-flex min-h-11 items-center justify-center rounded-control px-4 text-sm font-semibold whitespace-nowrap transition-colors"
-      : "inline-flex min-h-11 w-full items-center justify-center rounded-control px-3 text-xs font-medium whitespace-nowrap transition-colors sm:min-h-9 sm:w-auto";
+      ? "inline-flex min-h-11 min-w-[8.75rem] items-center justify-center rounded-control px-4 text-sm font-semibold whitespace-nowrap transition-colors"
+      : "inline-flex min-h-11 w-full items-center justify-center rounded-control px-3 text-xs font-medium whitespace-nowrap transition-colors sm:min-h-9 sm:w-auto sm:min-w-[7.25rem]";
 
   const stateClass = saved
     ? "bg-highlight font-semibold text-highlight-ink hover:bg-highlight-hover"

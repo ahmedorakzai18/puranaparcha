@@ -105,23 +105,6 @@ export default function Home() {
         <HomeFilterCard papers={visiblePapers} />
       </div>
 
-      <RecentlyViewedStrip papers={visiblePapers} />
-
-      <div className="flex flex-wrap items-center justify-center gap-2.5">
-        <Link
-          href="/papers"
-          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
-        >
-          Browse all papers
-        </Link>
-        <a
-          href="#departments-heading"
-          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-rule-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
-        >
-          Browse departments
-        </a>
-      </div>
-
       <section
         aria-labelledby="guided-browse-heading"
         className="flex flex-col gap-4 border-t border-rule pt-5 sm:gap-5 sm:pt-6"
@@ -131,7 +114,7 @@ export default function Home() {
             id="guided-browse-heading"
             className="text-base font-semibold tracking-tight text-ink sm:text-lg"
           >
-            Not sure? Browse step by step
+            Browse by department
           </h2>
           <p className="text-xs leading-relaxed text-ink-muted sm:text-sm">
             Pick a department below to move through semester, subject, exam
@@ -274,6 +257,8 @@ export default function Home() {
         </section>
       </section>
 
+      <RecentlyViewedStrip papers={visiblePapers} />
+
       <section
         aria-labelledby="home-faq-heading"
         className="flex flex-col gap-3 border-t border-rule pt-5 pb-2 sm:pt-6"
@@ -354,7 +339,7 @@ export default function Home() {
               >
                 Search
               </Link>{" "}
-              for keyword and topic matching.
+              to search all papers.
             </p>
           </details>
 

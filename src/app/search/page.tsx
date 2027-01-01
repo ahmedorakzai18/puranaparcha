@@ -113,9 +113,8 @@ export default function SearchPage() {
           Search archive
         </h1>
         <p className="max-w-2xl text-sm text-ink-secondary sm:text-[15px]">
-          Filter by department, exam type, year, or semester. Within a filter,
-          selections match any option (OR); across filters, all must match
-          (AND).
+          Search by subject, code, exam, year, or teacher. Pick filters to
+          narrow results.
         </p>
       </section>
 

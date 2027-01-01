@@ -30,7 +30,8 @@ export function normalizeRecentlyViewedIds(
   rawList: unknown[],
   maxItems = MAX_RECENTLY_VIEWED,
 ): string[] {
-  const limit = Math.max(0, maxItems);
+  const safeMax = Number.isFinite(maxItems) ? Math.floor(maxItems) : 0;
+  const limit = Math.max(0, safeMax);
   if (limit === 0) return EMPTY_IDS;
 
   const valid: string[] = [];
@@ -61,14 +62,20 @@ export function parseRecentlyViewedStorage(
       parsed &&
       typeof parsed === "object" &&
       !Array.isArray(parsed) &&
-      "version" in parsed &&
-      "ids" in parsed &&
+      Object.prototype.hasOwnProperty.call(parsed, "version") &&
+      Object.prototype.hasOwnProperty.call(parsed, "ids") &&
       (parsed as StoredRecentlyViewedV1).version === RECENTLY_VIEWED_STORAGE_VERSION &&
       Array.isArray((parsed as StoredRecentlyViewedV1).ids)
     ) {
       const rawIds = (parsed as StoredRecentlyViewedV1).ids;
       const ids = normalizeRecentlyViewedIds(rawIds, maxItems);
-      return { ids, needsRewrite: ids.length !== rawIds.length };
+      const hasDrift =
+        ids.length !== rawIds.length ||
+        rawIds.some((item, index) => item !== ids[index]);
+      const extraKeys = Object.keys(parsed as Record<string, unknown>).some(
+        (key) => key !== "version" && key !== "ids",
+      );
+      return { ids, needsRewrite: hasDrift || extraKeys };
     }
     return { ids: EMPTY_IDS, needsRewrite: true };
   } catch {

@@ -31,7 +31,7 @@ import {
   parseHomeFilterSelection,
   resolveHomeFilterAction,
 } from "@/lib/home-filter-store";
-import { scorePaperForQuery } from "@/lib/search";
+import { scorePaperForQuery, suggestCorrectedQuery } from "@/lib/search";
 
 function pruneIncompatible(
   next: FilterSelection,
@@ -191,6 +191,58 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
     ).length;
   }, [hasTypedSubject, matchSummary, typedSubject]);
 
+  const correctedTypedSubject = useMemo(() => {
+    if (
+      !hasTypedSubject ||
+      selection.subject ||
+      (effectiveMatchCount > 0 && subjectResults.length > 0)
+    ) {
+      return null;
+    }
+    return suggestCorrectedQuery(typedSubject, papers);
+  }, [
+    hasTypedSubject,
+    selection.subject,
+    effectiveMatchCount,
+    subjectResults.length,
+    typedSubject,
+    papers,
+  ]);
+
+  const correctedSubjectResults = useMemo(() => {
+    if (!correctedTypedSubject) return [];
+    const raw = lookupSubjects(correctedTypedSubject, papers);
+    return raw
+      .map((item) => {
+        const count = subjectCountMap.get(item.subject.slug) ?? 0;
+        return {
+          slug: item.subject.slug,
+          label: formatSubjectOptionLabel(item.subject),
+          count,
+          disabled: count === 0,
+        };
+      })
+      .filter((item) => !item.disabled);
+  }, [correctedTypedSubject, subjectCountMap, papers]);
+
+  const correctedMatchCount = useMemo(() => {
+    if (!correctedTypedSubject) return 0;
+    return matchSummary.papers.filter(
+      (paper) => scorePaperForQuery(paper, correctedTypedSubject).matched,
+    ).length;
+  }, [correctedTypedSubject, matchSummary]);
+
+  const correctedSearchHref = useMemo(
+    () =>
+      correctedTypedSubject
+        ? buildHomeFilterSearchHref(selection, correctedTypedSubject)
+        : null,
+    [selection, correctedTypedSubject],
+  );
+
+  const displayedSubjectResults =
+    subjectResults.length > 0 ? subjectResults : correctedSubjectResults;
+
   const searchRecoveryHref = useMemo(
     () => buildHomeFilterSearchHref(selection, typedSubject),
     [selection, typedSubject],
@@ -307,7 +359,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
       if (!isSubjectOpen) {
         setIsSubjectOpen(true);
       }
-      const enabledIndices = subjectResults
+      const enabledIndices = displayedSubjectResults
         .map((item, idx) => (item.disabled ? -1 : idx))
         .filter((idx) => idx >= 0);
       if (enabledIndices.length === 0) return;
@@ -327,7 +379,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
       if (!isSubjectOpen) {
         setIsSubjectOpen(true);
       }
-      const enabledIndices = subjectResults
+      const enabledIndices = displayedSubjectResults
         .map((item, idx) => (item.disabled ? -1 : idx))
         .filter((idx) => idx >= 0);
       if (enabledIndices.length === 0) return;
@@ -345,18 +397,18 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
     if (event.key === "Enter") {
       const activeItem =
         isSubjectOpen && activeSubjectIndex >= 0
-          ? subjectResults[activeSubjectIndex]
+          ? displayedSubjectResults[activeSubjectIndex]
           : undefined;
       if (activeItem && !activeItem.disabled) {
         event.preventDefault();
         handleSelectSubject(activeItem.slug);
       } else if (
         isSubjectOpen &&
-        subjectResults.length === 1 &&
-        !subjectResults[0].disabled
+        displayedSubjectResults.length === 1 &&
+        !displayedSubjectResults[0].disabled
       ) {
         event.preventDefault();
-        handleSelectSubject(subjectResults[0].slug);
+        handleSelectSubject(displayedSubjectResults[0].slug);
       } else if (hasTypedSubject) {
         event.preventDefault();
         setIsSubjectOpen(false);
@@ -402,9 +454,11 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   }
 
   const countLabel = hasTypedSubject
-    ? effectiveMatchCount === 1
-      ? `1 paper matches "${typedSubject}"`
-      : `${effectiveMatchCount} papers match "${typedSubject}"`
+    ? effectiveMatchCount === 0 && correctedTypedSubject && correctedMatchCount > 0
+      ? `0 exact matches for "${typedSubject}" · Did you mean "${correctedTypedSubject}"? (${correctedMatchCount})`
+      : effectiveMatchCount === 1
+        ? `1 paper matches "${typedSubject}"`
+        : `${effectiveMatchCount} papers match "${typedSubject}"`
     : effectiveMatchCount === 1
       ? "1 paper matches"
       : `${effectiveMatchCount} papers match`;
@@ -412,7 +466,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   const activeDescendant =
     isSubjectOpen &&
     activeSubjectIndex >= 0 &&
-    activeSubjectIndex < subjectResults.length
+    activeSubjectIndex < displayedSubjectResults.length
       ? `${listboxId}-opt-${activeSubjectIndex}`
       : undefined;
 
@@ -482,7 +536,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
                 aria-expanded={isSubjectOpen}
                 aria-controls={listboxId}
                 aria-activedescendant={activeDescendant}
-                placeholder="Search subject or code (e.g. DBMS, Operating Systems)"
+                placeholder="Subject or code e.g. DBMS"
                 value={displayedSubjectValue}
                 onFocus={() => {
                   setIsSubjectOpen(true);
@@ -528,18 +582,34 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
 
             {isSubjectOpen && (
               <div className="absolute top-full left-0 z-30 mt-1 w-full border border-rule-strong bg-surface shadow-sm">
+                {subjectResults.length === 0 && correctedTypedSubject && (
+                  <div className="border-b border-rule bg-highlight-soft px-3 py-2 text-xs text-ink">
+                    No exact match for &ldquo;{typedSubject}&rdquo;. Did you mean{" "}
+                    <Link
+                      href={correctedSearchHref ?? searchRecoveryHref}
+                      onClick={() => {
+                        setIsSubjectOpen(false);
+                        setActiveSubjectIndex(-1);
+                      }}
+                      className="font-semibold underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
+                    >
+                      &ldquo;{correctedTypedSubject}&rdquo;
+                    </Link>
+                    ?
+                  </div>
+                )}
                 <ul
                   id={listboxId}
                   role="listbox"
                   aria-label="Matching subjects"
                   className="max-h-60 w-full overflow-y-auto divide-y divide-rule"
                 >
-                  {subjectResults.length === 0 ? (
+                  {displayedSubjectResults.length === 0 ? (
                     <li className="px-3 py-2.5 text-xs text-ink-muted">
                       No matching subjects for &ldquo;{typedSubject}&rdquo;
                     </li>
                   ) : (
-                    subjectResults.map((item, idx) => {
+                    displayedSubjectResults.map((item, idx) => {
                       const isSelected = selection.subject === item.slug;
                       const isActive = idx === activeSubjectIndex;
                       return (
@@ -600,9 +670,22 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
 
             {!isSubjectOpen && hasTypedSubject && !selection.subject && (
               <p className="text-xs leading-snug text-ink-secondary">
-                {subjectResults.length === 0
-                  ? "No matching subject option. "
-                  : "Using typed query. "}
+                {correctedTypedSubject && correctedSearchHref ? (
+                  <>
+                    Did you mean{" "}
+                    <Link
+                      href={correctedSearchHref}
+                      className="font-semibold text-highlight-text underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
+                    >
+                      &ldquo;{correctedTypedSubject}&rdquo;
+                    </Link>
+                    ?{" "}
+                  </>
+                ) : subjectResults.length === 0 ? (
+                  "No matching subject option. "
+                ) : (
+                  "Using typed query. "
+                )}
                 <Link
                   href={searchRecoveryHref}
                   className="font-medium text-highlight-text underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
@@ -880,13 +963,31 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
           </div>
         </div>
 
-        {prefsHydrated && hasPreferences && rememberedLabel && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border border-rule bg-surface-subtle px-3 py-2 text-xs">
-            <span className="min-w-0 break-words text-ink-secondary">
-              Remembered:{" "}
-              <span className="font-medium text-ink">{rememberedLabel}</span>
-            </span>
-            <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-rule pt-2.5 text-xs leading-relaxed text-ink-muted">
+          <p>
+            Paper or subject missing?{" "}
+            <Link
+              href="/request"
+              className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
+            >
+              Request
+            </Link>{" "}
+            or{" "}
+            <Link
+              href="/contribute"
+              className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
+            >
+              contribute
+            </Link>{" "}
+            it
+          </p>
+
+          {prefsHydrated && hasPreferences && rememberedLabel && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="min-w-0 break-words text-ink-secondary">
+                Remembered:{" "}
+                <span className="font-medium text-ink">{rememberedLabel}</span>
+              </span>
               {!preferenceAlreadyApplied && (
                 <button
                   type="button"
@@ -899,31 +1000,13 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
               <button
                 type="button"
                 onClick={clearPreferences}
-                className="inline-flex min-h-8 items-center px-1.5 font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 motion-safe:transition-colors hover:text-ink hover:decoration-ink"
+                className="inline-flex min-h-8 items-center px-1 font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 motion-safe:transition-colors hover:text-ink hover:decoration-ink"
               >
                 Forget
               </button>
             </div>
-          </div>
-        )}
-
-        <p className="border-t border-rule pt-2.5 text-xs leading-relaxed text-ink-muted">
-          Paper or subject missing?{" "}
-          <Link
-            href="/request"
-            className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
-          >
-            Request
-          </Link>{" "}
-          or{" "}
-          <Link
-            href="/contribute"
-            className="font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 transition-colors hover:text-ink hover:decoration-ink"
-          >
-            contribute
-          </Link>{" "}
-          it
-        </p>
+          )}
+        </div>
       </div>
     </section>
   );

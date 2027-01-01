@@ -543,14 +543,14 @@ export type RelatedPaperItem = {
 
 /**
  * Deterministic related-paper ranking for paper detail pages:
- * 1. Same dept + subject + exam, different year
+ * 1. Same dept + subject + exam (different year, or same-year variant/section/term)
  * 2. Same dept + subject, different exam
- * 3. Same subject in another department (matched by courseCode or courseSlug)
- * 4. Same dept + semester, different subject (marked isBroader: true)
- * 5. Same dept, different subject and semester (marked isBroader: true)
+ * 3. Same subject in another department (matched by courseCode, courseSlug, or name; same exam first)
+ * 4. Same dept + semester, different subject (marked isBroader: true; same exam first)
+ * 5. Same dept, different subject and semester (marked isBroader: true; same exam & closer semester first)
  *
  * Excludes current paper, withdrawn papers, and duplicates. Within each tier,
- * prefers Real over Sample, then newest year, then deterministic course/ID order.
+ * prefers Real over Sample, then relevant tier tie-breakers, newest year, and deterministic ID order.
  */
 export function getRelatedPapers(
   currentPaper: SamplePaper,
@@ -561,6 +561,7 @@ export function getRelatedPapers(
   const visible = getVisiblePapers(papers);
   const seenIds = new Set<string>([currentPaper.id]);
 
+  const currentCourseLower = currentPaper.course.trim().toLowerCase();
   const sameSubject = (candidate: SamplePaper): boolean => {
     if (
       currentPaper.normalizedCourseCode &&
@@ -569,14 +570,40 @@ export function getRelatedPapers(
     ) {
       return true;
     }
-    return candidate.courseSlug === currentPaper.courseSlug;
+    if (candidate.courseSlug === currentPaper.courseSlug) {
+      return true;
+    }
+    return (
+      currentCourseLower.length > 0 &&
+      candidate.course.trim().toLowerCase() === currentCourseLower
+    );
   };
 
-  const sortTier = (items: SamplePaper[]): SamplePaper[] => {
+  const currentSemNumber = getSemesterByValue(currentPaper.semester ?? "")?.number ?? null;
+  const semesterDistance = (candidate: SamplePaper): number => {
+    if (currentSemNumber === null) return 99;
+    const candNum = getSemesterByValue(candidate.semester ?? "")?.number ?? null;
+    if (candNum === null) return 99;
+    return Math.abs(candNum - currentSemNumber);
+  };
+
+  const sortTier = (
+    items: SamplePaper[],
+    options?: { preferSameExam?: boolean; preferCloserSemester?: boolean },
+  ): SamplePaper[] => {
     return [...items].sort((a, b) => {
       const aReal = a.status === "Real" ? 0 : 1;
       const bReal = b.status === "Real" ? 0 : 1;
       if (aReal !== bReal) return aReal - bReal;
+      if (options?.preferSameExam) {
+        const aSameExam = a.examType === currentPaper.examType ? 0 : 1;
+        const bSameExam = b.examType === currentPaper.examType ? 0 : 1;
+        if (aSameExam !== bSameExam) return aSameExam - bSameExam;
+      }
+      if (options?.preferCloserSemester) {
+        const distDiff = semesterDistance(a) - semesterDistance(b);
+        if (distDiff !== 0) return distDiff;
+      }
       if (b.year !== a.year) return b.year - a.year;
       const byCourse = a.course.localeCompare(b.course);
       if (byCourse !== 0) return byCourse;
@@ -601,7 +628,7 @@ export function getRelatedPapers(
     const isSameDept = candidate.department === currentPaper.department;
     const isSameSubj = sameSubject(candidate);
 
-    if (isSameDept && isSameSubj && candidate.examType === currentPaper.examType && candidate.year !== currentPaper.year) {
+    if (isSameDept && isSameSubj && candidate.examType === currentPaper.examType) {
       tier1.push(candidate);
     } else if (isSameDept && isSameSubj && candidate.examType !== currentPaper.examType) {
       tier2.push(candidate);
@@ -626,9 +653,21 @@ export function getRelatedPapers(
   }> = [
     { reason: "same-subject-exam", isBroader: false, items: sortTier(tier1) },
     { reason: "same-subject", isBroader: false, items: sortTier(tier2) },
-    { reason: "other-department", isBroader: false, items: sortTier(tier3) },
-    { reason: "same-semester", isBroader: true, items: sortTier(tier4) },
-    { reason: "same-department", isBroader: true, items: sortTier(tier5) },
+    {
+      reason: "other-department",
+      isBroader: false,
+      items: sortTier(tier3, { preferSameExam: true }),
+    },
+    {
+      reason: "same-semester",
+      isBroader: true,
+      items: sortTier(tier4, { preferSameExam: true }),
+    },
+    {
+      reason: "same-department",
+      isBroader: true,
+      items: sortTier(tier5, { preferSameExam: true, preferCloserSemester: true }),
+    },
   ];
 
   const results: RelatedPaperItem[] = [];

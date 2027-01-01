@@ -28,7 +28,7 @@ export default function SavedPage() {
     <div className="flex flex-col gap-5">
       <InfoPageHeader
         title="Saved on this device"
-        description="Saved listing bookmarks are stored only in this browser's local storage (no account required, cleared if you clear site data). PDF files are not cached offline and need an internet connection to open or download."
+        description="Saved bookmarks stay on this device. PDFs are not cached offline and need internet to open."
       />
 
       <SavedList papers={activePapers} />

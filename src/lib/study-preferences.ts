@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
-import { getDepartmentBySlug, getSemesterByValue } from "./catalog";
+import { getSemesterByValue, validateDepartmentValue } from "./catalog";
 import type { StorageLike } from "./home-filter-store";
 
 export const STUDY_PREFERENCES_STORAGE_KEY = "purana-parcha-preferences";
@@ -34,10 +34,20 @@ export function normalizeStudyPreferences(raw: unknown): StudyPreferences {
     return EMPTY_STUDY_PREFERENCES;
   }
   const obj = raw as Record<string, unknown>;
-  const rawDept = typeof obj.department === "string" ? obj.department.trim() : "";
-  const rawSem = typeof obj.semester === "string" ? obj.semester.trim() : "";
+  const rawDept =
+    Object.prototype.hasOwnProperty.call(obj, "department") &&
+    typeof obj.department === "string"
+      ? obj.department.trim()
+      : "";
+  const rawSem =
+    Object.prototype.hasOwnProperty.call(obj, "semester") &&
+    typeof obj.semester === "string"
+      ? obj.semester.trim()
+      : "";
 
-  const department = rawDept ? (getDepartmentBySlug(rawDept)?.slug ?? null) : null;
+  const department = rawDept
+    ? (validateDepartmentValue(rawDept)?.slug ?? null)
+    : null;
   const semester = rawSem ? (getSemesterByValue(rawSem)?.label ?? null) : null;
 
   return { department, semester };
@@ -51,7 +61,7 @@ export function parseStudyPreferences(raw: string | null): StudyPreferences {
       parsed &&
       typeof parsed === "object" &&
       !Array.isArray(parsed) &&
-      "version" in parsed &&
+      Object.prototype.hasOwnProperty.call(parsed, "version") &&
       (parsed as StoredStudyPreferencesV1).version ===
         STUDY_PREFERENCES_STORAGE_VERSION
     ) {
@@ -112,6 +122,12 @@ export function createStudyPreferencesStore(
       if (!serialized) {
         try {
           storage.removeItem(storageKey);
+        } catch {
+          // Ignore cleanup errors.
+        }
+      } else if (serialized !== raw) {
+        try {
+          storage.setItem(storageKey, serialized);
         } catch {
           // Ignore cleanup errors.
         }

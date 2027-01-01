@@ -73,8 +73,19 @@ export default function SavedList({ papers }: SavedListProps) {
 
   if (!isHydrated) {
     return (
-      <div className="border border-rule bg-surface px-4 py-6 text-sm text-ink-muted">
-        Checking saved listings on this device...
+      <div
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        className="flex min-h-[12.5rem] flex-col justify-center gap-3 border border-rule bg-surface px-4 py-6 sm:px-5"
+      >
+        <div className="h-5 w-56 max-w-full animate-pulse rounded-control bg-surface-subtle" />
+        <div className="h-4 w-80 max-w-full animate-pulse rounded-control bg-surface-subtle" />
+        <div className="flex flex-wrap gap-2 pt-1">
+          <div className="h-10 w-36 animate-pulse rounded-control bg-surface-subtle" />
+          <div className="h-10 w-32 animate-pulse rounded-control bg-surface-subtle" />
+        </div>
+        <span className="sr-only">Checking saved listings on this device...</span>
       </div>
     );
   }
@@ -258,9 +269,7 @@ export default function SavedList({ papers }: SavedListProps) {
           role="status"
           className="border border-rule bg-highlight-soft px-4 py-2.5 text-xs font-medium text-ink"
         >
-          Offline mode: your saved listing bookmarks stay readable in this
-          browser without internet. PDF files are not cached offline and need a
-          connection to open or download.
+          Offline — bookmarks work here. PDFs are not cached offline.
         </div>
       )}
 
@@ -271,11 +280,9 @@ export default function SavedList({ papers }: SavedListProps) {
           className="flex flex-wrap items-center justify-between gap-3 border border-rule-strong bg-highlight-soft px-4 py-3 text-xs leading-relaxed text-ink sm:text-sm"
         >
           <span>
-            Can&apos;t open{" "}
-            <span className="font-semibold">&ldquo;{offlineOpenTitle}&rdquo;</span>{" "}
-            while offline. Your saved bookmark stays on this device, but paper
-            detail pages and PDF files are not cached offline. Reconnect to the
-            internet and try again.
+            Offline: can&apos;t open{" "}
+            <span className="font-semibold">&ldquo;{offlineOpenTitle}&rdquo;</span>.
+            Pages and PDFs are not cached offline. Reconnect and try again.
           </span>
           <button
             type="button"
@@ -325,10 +332,8 @@ export default function SavedList({ papers }: SavedListProps) {
                 No saved papers on this device yet
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-ink-secondary">
-                Click Save on any listing to bookmark it here for quick
-                re-opening. Saved bookmarks stay in this browser&apos;s local
-                storage only (no account required); PDF files are not cached
-                offline and require a connection to open or download.
+                Tap Save on any paper to keep it here on this device. No
+                account needed. PDFs are not cached offline.
               </p>
             </div>
             <div className="flex flex-wrap gap-2.5">

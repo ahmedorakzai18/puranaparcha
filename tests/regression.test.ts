@@ -1678,3 +1678,283 @@ describe("Revision 4 retention polish tests (R4)", () => {
     }
   });
 });
+
+describe("Revision 4.1 polish tests (R4.1)", () => {
+  it("removes duplicate Browse repetition and moves RecentlyViewedStrip below departments on homepage (R4.1.1, R4.1.7)", () => {
+    const repoRoot = findRepoRootForRegression();
+    const homeSource = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "page.tsx"),
+      "utf8",
+    );
+    assert.equal(homeSource.includes("Browse all papers"), false);
+    assert.equal(homeSource.includes("Browse departments"), false);
+    assert.equal(homeSource.includes("Not sure? Browse step by step"), false);
+    assert.equal(homeSource.includes("Browse by department"), true);
+    assert.equal(
+      homeSource.indexOf("<RecentlyViewedStrip") >
+        homeSource.indexOf('id="departments-heading"'),
+      true,
+      "RecentlyViewedStrip must render below the Departments section to prevent above-the-fold CLS",
+    );
+  });
+
+  it("uses concise mobile placeholders and simplified search copy (R4.1.2, R4.1.3)", () => {
+    const repoRoot = findRepoRootForRegression();
+    const homeCard = fs.readFileSync(
+      path.join(repoRoot, "src", "components", "home-filter-card.tsx"),
+      "utf8",
+    );
+    const headerSearch = fs.readFileSync(
+      path.join(repoRoot, "src", "components", "header-search-panel.tsx"),
+      "utf8",
+    );
+    const searchPage = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "search", "page.tsx"),
+      "utf8",
+    );
+    const searchClient = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "search", "search-client.tsx"),
+      "utf8",
+    );
+
+    assert.equal(
+      homeCard.includes('placeholder="Subject or code e.g. DBMS"'),
+      true,
+    );
+    assert.equal(
+      headerSearch.includes('placeholder="Search past papers"'),
+      true,
+    );
+    assert.equal(
+      searchClient.includes('placeholder="Search past papers"'),
+      true,
+    );
+    assert.equal(searchPage.includes("(OR)"), false);
+    assert.equal(searchPage.includes("(AND)"), false);
+    assert.equal(searchClient.includes("Search query (department"), false);
+  });
+
+  it("recovers homepage typo 'operatng' via suggestCorrectedQuery without mutating input (R4.1.4)", () => {
+    const repoRoot = findRepoRootForRegression();
+    const homeCard = fs.readFileSync(
+      path.join(repoRoot, "src", "components", "home-filter-card.tsx"),
+      "utf8",
+    );
+    assert.equal(homeCard.includes("suggestCorrectedQuery"), true);
+    assert.equal(homeCard.includes("correctedTypedSubject"), true);
+    assert.equal(homeCard.includes("Did you mean"), true);
+
+    const osPaper = makeFixture({
+      id: "10012",
+      department: "software-engineering",
+      course: "Operating Systems",
+      courseSlug: "operating-systems",
+      semester: "Semester III",
+      examType: "Midterm",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10012,
+    });
+    assert.equal(suggestCorrectedQuery("operatng", [osPaper]), "operating");
+    assert.equal(
+      suggestCorrectedQuery("operatng systems", [osPaper]),
+      "operating systems",
+    );
+  });
+
+  it("separates query recovery from filter recovery on zero results (R4.1.5)", () => {
+    const repoRoot = findRepoRootForRegression();
+    const searchClient = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "search", "search-client.tsx"),
+      "utf8",
+    );
+    const papersBrowser = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "papers", "papers-browser.tsx"),
+      "utf8",
+    );
+    assert.equal(searchClient.includes("blockingFilterSuggestions"), true);
+    assert.equal(searchClient.includes("blockingQuerySuggestion"), true);
+    assert.equal(searchClient.includes("Or change your search:"), true);
+    assert.equal(papersBrowser.includes("filterRecoverySuggestions"), true);
+    assert.equal(papersBrowser.includes("queryRecoverySuggestion"), true);
+    assert.equal(papersBrowser.includes("Or change your search:"), true);
+  });
+
+  it("keeps Saved offline messaging short and honest (R4.1.6)", () => {
+    const repoRoot = findRepoRootForRegression();
+    const savedPage = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "saved", "page.tsx"),
+      "utf8",
+    );
+    const savedList = fs.readFileSync(
+      path.join(repoRoot, "src", "app", "saved", "saved-list.tsx"),
+      "utf8",
+    );
+    assert.equal(savedPage.includes("PDFs are not cached offline"), true);
+    assert.equal(
+      savedList.includes("Offline — bookmarks work here. PDFs are not cached offline."),
+      true,
+    );
+    assert.equal(savedList.includes("min-h-[12.5rem]"), true);
+  });
+
+  it("rewrites unnormalized recent IDs and study preferences on load and rejects drift/extra keys (R4.1.8)", () => {
+    // Recently viewed: whitespace/duplicates/extra keys trigger needsRewrite
+    assert.deepEqual(
+      parseRecentlyViewedStorage(
+        JSON.stringify({ version: 1, ids: [" 10001 ", "10001", "bad"] }),
+      ),
+      { ids: ["10001"], needsRewrite: true },
+    );
+    assert.deepEqual(
+      parseRecentlyViewedStorage(
+        JSON.stringify({ version: 1, ids: ["10001"], extra: true }),
+      ),
+      { ids: ["10001"], needsRewrite: true },
+    );
+    assert.deepEqual(
+      parseRecentlyViewedStorage(JSON.stringify({ version: 1, ids: ["10001"] })),
+      { ids: ["10001"], needsRewrite: false },
+    );
+    assert.deepEqual(
+      parseRecentlyViewedStorage(JSON.stringify({ version: 1, ids: ["10001"] }), NaN),
+      { ids: [], needsRewrite: true },
+    );
+
+    // Study preferences: rewrites unnormalized alias on initial load
+    const data = new Map<string, string>();
+    const storage: StorageLike = {
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => {
+        data.set(key, value);
+      },
+      removeItem: (key) => {
+        data.delete(key);
+      },
+    };
+    data.set(
+      STUDY_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({ version: 1, department: "se", semester: "sem 3" }),
+    );
+    const store = createStudyPreferencesStore(() => storage);
+    assert.deepEqual(parseStudyPreferences(store.getSnapshot()), {
+      department: "software-engineering",
+      semester: "Semester III",
+    });
+    assert.equal(
+      data.get(STUDY_PREFERENCES_STORAGE_KEY),
+      JSON.stringify({
+        version: 1,
+        department: "software-engineering",
+        semester: "Semester III",
+      }),
+    );
+    assert.deepEqual(
+      parseStudyPreferences(
+        JSON.stringify({ version: "1", department: "english" }),
+      ),
+      { department: null, semester: null },
+    );
+  });
+
+  it("ranks same-year variants, same-exam cross-dept/semester matches, and closer semesters higher (R4.1.9)", () => {
+    const current = makeFixture({
+      id: "10100",
+      department: "software-engineering",
+      course: "Operating Systems",
+      courseSlug: "operating-systems",
+      semester: "Semester IV",
+      examType: "Midterm",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10100,
+    });
+    const sameYearVariant = makeFixture({
+      id: "10101",
+      department: "software-engineering",
+      course: "Operating Systems",
+      courseSlug: "operating-systems",
+      semester: "Semester IV",
+      examType: "Midterm",
+      year: 2026,
+      section: "B",
+      status: "Real",
+      addedOrder: 10101,
+    });
+    const sameCourseOtherExam = makeFixture({
+      id: "10102",
+      department: "software-engineering",
+      course: "Operating Systems",
+      courseSlug: "operating-systems",
+      semester: "Semester IV",
+      examType: "Final",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10102,
+    });
+    const otherDeptSameExam = makeFixture({
+      id: "10103",
+      department: "data-science",
+      course: "Operating Systems",
+      courseSlug: "operating-systems",
+      semester: "Semester IV",
+      examType: "Midterm",
+      year: 2025,
+      status: "Real",
+      addedOrder: 10103,
+    });
+    const otherDeptOtherExam = makeFixture({
+      id: "10104",
+      department: "data-science",
+      course: "Operating Systems",
+      courseSlug: "operating-systems",
+      semester: "Semester IV",
+      examType: "Final",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10104,
+    });
+    const sameDeptCloserSemSameExam = makeFixture({
+      id: "10105",
+      department: "software-engineering",
+      course: "Database Systems",
+      courseSlug: "database-systems",
+      semester: "Semester V",
+      examType: "Midterm",
+      year: 2025,
+      status: "Real",
+      addedOrder: 10105,
+    });
+    const sameDeptFarSemSameExam = makeFixture({
+      id: "10106",
+      department: "software-engineering",
+      course: "Discrete Structures",
+      courseSlug: "discrete-structures",
+      semester: "Semester I",
+      examType: "Midterm",
+      year: 2026,
+      status: "Real",
+      addedOrder: 10106,
+    });
+
+    const related = getRelatedPapers(
+      current,
+      [
+        current,
+        sameDeptFarSemSameExam,
+        sameDeptCloserSemSameExam,
+        otherDeptOtherExam,
+        otherDeptSameExam,
+        sameCourseOtherExam,
+        sameYearVariant,
+      ],
+      6,
+    );
+    assert.deepEqual(
+      related.map((item) => item.paper.id),
+      ["10101", "10102", "10103", "10104", "10105", "10106"],
+    );
+    assert.equal(related[0].reason, "same-subject-exam");
+    assert.equal(related[5].reason, "same-department");
+  });
+});

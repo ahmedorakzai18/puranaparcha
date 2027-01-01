@@ -389,6 +389,12 @@ export default function SearchClient({ papers }: SearchClientProps) {
       ? getDidYouMeanSuggestions(filters.q, 4, visiblePapers)
       : [];
 
+  const blockingFilterSuggestions = result.blockingSuggestions.filter(
+    (item) => item.facet !== "q",
+  );
+  const blockingQuerySuggestion =
+    result.blockingSuggestions.find((item) => item.facet === "q") ?? null;
+
   const highlightTerm = result.appliedCorrection ?? filters.q;
 
   const requestPrefillParams = new URLSearchParams();
@@ -424,7 +430,7 @@ export default function SearchClient({ papers }: SearchClientProps) {
               htmlFor="search-page-input"
               className="text-xs font-semibold text-ink-secondary"
             >
-              Search query (department, semester, course, code, exam, topic, or year)
+              Search papers
             </label>
             <input
               id="search-page-input"
@@ -444,7 +450,7 @@ export default function SearchClient({ papers }: SearchClientProps) {
               aria-expanded={showAutocomplete}
               aria-controls={showAutocomplete ? "search-ac-listbox" : undefined}
               aria-activedescendant={showAutocomplete ? activeSuggestion?.id : undefined}
-              placeholder="e.g. DBMS, Operating Systems, midterm, 2026"
+              placeholder="Search past papers"
               className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink placeholder:text-ink-muted sm:min-h-10"
             />
           </div>
@@ -1072,12 +1078,18 @@ export default function SearchClient({ papers }: SearchClientProps) {
                       ? `Only ${formatAvailabilitySummary(archiveCounts)} ${archiveCounts.sample === 1 ? "is" : "are"} available.`
                       : archiveCounts.visible === 0
                         ? "No listings are available yet."
-                        : filters.q && result.blockingSuggestions.length > 0
+                        : filters.q && blockingFilterSuggestions.length > 0
                           ? `No papers matched "${filters.q}" with the active filters. Remove a filter below to see matching listings. The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
                               archiveCounts.real === 0
                                 ? " No real paper files are attached yet."
                                 : ""
                             }`
+                          : filters.q && blockingQuerySuggestion
+                            ? `No papers matched "${filters.q}" with the active filters. Clear your search below to see the remaining listings. The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
+                                archiveCounts.real === 0
+                                  ? " No real paper files are attached yet."
+                                  : ""
+                              }`
                           : `${filters.q ? "Try checking your spelling or using fewer keywords. " : ""}The archive currently holds ${formatAvailabilitySummary(archiveCounts)}.${
                               archiveCounts.real === 0
                                 ? " No real paper files are attached yet."
@@ -1109,21 +1121,20 @@ export default function SearchClient({ papers }: SearchClientProps) {
                 </div>
               )}
 
-              {result.blockingSuggestions.length > 0 && (
+              {blockingFilterSuggestions.length > 0 && (
                 <div className="flex flex-col gap-1.5">
                   <p className="text-xs font-semibold text-ink-secondary">
-                    Remove a blocking filter to see results:
+                    {filters.q
+                      ? "Remove a filter to keep your search:"
+                      : "Remove a filter to see results:"}
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {result.blockingSuggestions.map((blocking) => (
+                    {blockingFilterSuggestions.map((blocking) => (
                       <button
                         key={blocking.facet}
                         type="button"
                         onClick={() => {
-                          if (blocking.facet === "q") {
-                            resetLocalInput("");
-                            navigateWith({ q: "" });
-                          } else if (blocking.facet === "dept")
+                          if (blocking.facet === "dept")
                             navigateWith({ dept: [] });
                           else if (blocking.facet === "exam")
                             navigateWith({ exam: [] });
@@ -1146,6 +1157,31 @@ export default function SearchClient({ papers }: SearchClientProps) {
                         {blocking.resultCount === 1 ? "result" : "results"})
                       </button>
                     ))}
+                  </div>
+                </div>
+              )}
+
+              {blockingQuerySuggestion && (
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-xs font-semibold text-ink-secondary">
+                    Or change your search:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetLocalInput("");
+                        navigateWith({ q: "" });
+                      }}
+                      className="inline-flex min-h-9 items-center rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink hover:border-ink hover:bg-surface-subtle"
+                    >
+                      Clear search &ldquo;{filters.q}&rdquo; (
+                      {blockingQuerySuggestion.resultCount}{" "}
+                      {blockingQuerySuggestion.resultCount === 1
+                        ? "result"
+                        : "results"}
+                      )
+                    </button>
                   </div>
                 </div>
               )}

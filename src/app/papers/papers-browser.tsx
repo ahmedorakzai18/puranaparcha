@@ -365,7 +365,11 @@ export default function PapersBrowser({
     }
   }
 
-  // Status-aware heading, breadcrumbs, contextual intro, and discovery data
+  const filterRecoverySuggestions = recoverySuggestions.filter(
+    (item) => item.key !== "q",
+  );
+  const queryRecoverySuggestion =
+    recoverySuggestions.find((item) => item.key === "q") ?? null;
   const resultCounts = useMemo(
     () => getPaperStatusCounts(sortedItems),
     [sortedItems],
@@ -1301,19 +1305,21 @@ export default function PapersBrowser({
             </div>
           )}
 
-          {recoverySuggestions.length > 0 && (
+          {filterRecoverySuggestions.length > 0 && (
             <div className="flex flex-col gap-2">
               <p className="text-xs font-semibold text-ink">
-                Remove a filter to see matches:
+                {state.q
+                  ? "Remove a filter to keep your search:"
+                  : "Remove a filter to see matches:"}
               </p>
               <div className="flex flex-wrap gap-2">
-                {recoverySuggestions.map((item) => (
+                {filterRecoverySuggestions.map((item) => (
                   <button
                     key={item.key}
                     type="button"
                     onClick={() =>
                       replaceWithPatch({
-                        [item.key]: item.key === "q" ? "" : null,
+                        [item.key]: null,
                         page: 1,
                       })
                     }
@@ -1325,6 +1331,26 @@ export default function PapersBrowser({
                     </span>
                   </button>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {queryRecoverySuggestion && (
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-semibold text-ink">
+                Or change your search:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => replaceWithPatch({ q: "", page: 1 })}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-control border border-rule-strong bg-background px-3 text-xs font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-9"
+                >
+                  <span>Clear search &ldquo;{state.q}&rdquo;</span>
+                  <span className="tabular-nums text-highlight-text">
+                    ({queryRecoverySuggestion.count})
+                  </span>
+                </button>
               </div>
             </div>
           )}
@@ -1589,50 +1615,6 @@ export default function PapersBrowser({
           {filterRail}
 
           <div className="flex min-w-0 flex-col gap-5">
-            {prefsHydrated &&
-              hasPreferences &&
-              !state.department &&
-              !state.semester && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border border-rule bg-surface-subtle px-3.5 py-2 text-xs">
-                  <span className="min-w-0 break-words text-ink-secondary">
-                    Remembered:{" "}
-                    <span className="font-medium text-ink">
-                      {[
-                        preferences.department
-                          ? (getDepartmentBySlug(preferences.department)?.name ??
-                            preferences.department)
-                          : null,
-                        preferences.semester,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </span>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        replaceWithPatch({
-                          department: preferences.department ?? state.department,
-                          semester: preferences.semester ?? state.semester,
-                          page: 1,
-                        })
-                      }
-                      className="inline-flex min-h-8 items-center rounded-control border border-rule-strong bg-surface px-2.5 font-medium text-ink motion-safe:transition-colors hover:border-ink"
-                    >
-                      Apply
-                    </button>
-                    <button
-                      type="button"
-                      onClick={clearPreferences}
-                      className="inline-flex min-h-8 items-center px-1.5 font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 motion-safe:transition-colors hover:text-ink hover:decoration-ink"
-                    >
-                      Forget
-                    </button>
-                  </div>
-                </div>
-              )}
-
             {chipsSection}
 
             {/* Department discovery links (only catalog-supported collections, no large empty grid) */}
@@ -1746,6 +1728,50 @@ export default function PapersBrowser({
             )}
 
             {resultsSection}
+
+            {prefsHydrated &&
+              hasPreferences &&
+              !state.department &&
+              !state.semester && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border border-rule bg-surface-subtle px-3.5 py-2 text-xs">
+                  <span className="min-w-0 break-words text-ink-secondary">
+                    Remembered:{" "}
+                    <span className="font-medium text-ink">
+                      {[
+                        preferences.department
+                          ? (getDepartmentBySlug(preferences.department)?.name ??
+                            preferences.department)
+                          : null,
+                        preferences.semester,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        replaceWithPatch({
+                          department: preferences.department ?? state.department,
+                          semester: preferences.semester ?? state.semester,
+                          page: 1,
+                        })
+                      }
+                      className="inline-flex min-h-8 items-center rounded-control border border-rule-strong bg-surface px-2.5 font-medium text-ink motion-safe:transition-colors hover:border-ink"
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearPreferences}
+                      className="inline-flex min-h-8 items-center px-1.5 font-medium text-ink-secondary underline decoration-rule-strong underline-offset-2 motion-safe:transition-colors hover:text-ink hover:decoration-ink"
+                    >
+                      Forget
+                    </button>
+                  </div>
+                </div>
+              )}
 
             {/* Department directory BELOW paper results on unfiltered /papers */}
             {showDeptDirectoryNow && (
