@@ -10,6 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import ThemeToggle from "@/app/theme-toggle";
+import BrandLogo from "@/components/brand-logo";
 import HeaderSearchPanel from "@/components/header-search-panel";
 import { track } from "@/lib/analytics";
 import { SITE_NAME, type PublicPaper } from "@/lib/catalog";
@@ -64,7 +65,6 @@ type SiteHeaderProps = {
 
 export default function SiteHeader({ papers }: SiteHeaderProps) {
   const pathname = usePathname();
-  const isHome = pathname === "/";
 
   const [openPanel, setOpenPanel] = useState<OpenPanelState>(null);
   const menuOpen =
@@ -283,21 +283,13 @@ export default function SiteHeader({ papers }: SiteHeaderProps) {
     >
       <div className="mx-auto flex min-h-14 w-full max-w-5xl items-center justify-between gap-2 px-3 py-1.5 sm:px-6 lg:min-h-12 lg:px-8">
         <div className="flex min-w-0 items-center gap-3 lg:gap-5">
-          {isHome ? (
-            <Link
-              href="/papers"
-              className="inline-flex min-h-11 items-center rounded-control px-2 text-sm font-medium whitespace-nowrap text-ink transition-colors hover:bg-surface-subtle lg:hidden"
-            >
-              Papers
-            </Link>
-          ) : (
-            <Link
-              href="/"
-              className="inline-flex min-h-11 shrink-0 items-center rounded-control pr-1 text-sm font-semibold tracking-tight whitespace-nowrap text-ink transition-colors hover:text-ink-secondary lg:min-h-9"
-            >
-              {SITE_NAME}
-            </Link>
-          )}
+          <Link
+            href="/"
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-control pr-1 text-sm font-semibold tracking-tight whitespace-nowrap text-ink transition-colors hover:text-ink-secondary lg:min-h-9"
+          >
+            <BrandLogo className="h-6 w-6 shrink-0" />
+            <span className="sr-only min-[360px]:not-sr-only">{SITE_NAME}</span>
+          </Link>
           <nav aria-label="Primary" className="hidden items-center gap-1 lg:flex">
             {PRIMARY_NAV_ITEMS.map((item) => {
               const active = isCurrentPath(pathname, item.href);

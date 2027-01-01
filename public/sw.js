@@ -6,7 +6,7 @@
 //   and final fallback to /offline.
 // - Cache-first only for immutable /_next/static/* assets.
 
-const CACHE_NAME = "purana-parcha-shell-v1";
+const CACHE_NAME = "purana-parcha-shell-v2";
 const PRECACHE_URLS = ["/offline", "/saved", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
