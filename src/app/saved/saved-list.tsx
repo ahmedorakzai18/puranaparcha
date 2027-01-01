@@ -119,8 +119,9 @@ export default function SavedList({ papers }: SavedListProps) {
           role="status"
           className="border border-rule bg-highlight-soft px-4 py-2.5 text-xs font-medium text-ink"
         >
-          Offline mode: your saved listings are stored locally in this browser
-          and stay readable without internet.
+          Offline mode: your saved listing bookmarks stay readable in this
+          browser without internet. PDF files are not cached offline and need a
+          connection to open or download.
         </div>
       )}
 
@@ -163,8 +164,9 @@ export default function SavedList({ papers }: SavedListProps) {
               </h2>
               <p className="max-w-xl text-sm leading-relaxed text-ink-secondary">
                 Click Save on any listing to bookmark it here for quick
-                re-opening &mdash; even offline. Saved items stay in this
-                browser&apos;s local storage only, no account required.
+                re-opening. Saved bookmarks stay in this browser&apos;s local
+                storage only (no account required); PDF files are not cached
+                offline and require a connection to open or download.
               </p>
             </div>
             <div className="flex flex-wrap gap-2.5">
@@ -185,12 +187,12 @@ export default function SavedList({ papers }: SavedListProps) {
 
           {popularCourses.length > 0 && (
             <section
-              aria-labelledby="saved-sample-subjects-heading"
+              aria-labelledby="saved-popular-subjects-heading"
               className="flex flex-col gap-2.5"
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2
-                  id="saved-sample-subjects-heading"
+                  id="saved-popular-subjects-heading"
                   className="text-base font-semibold text-ink"
                 >
                   {archiveCounts.real > 0 && archiveCounts.sample === 0

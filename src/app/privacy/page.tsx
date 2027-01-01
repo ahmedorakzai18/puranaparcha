@@ -28,7 +28,7 @@ export default function PrivacyPage() {
     <article className="flex flex-col gap-6">
       <InfoPageHeader
         title="Privacy"
-        description={`Only what is currently true for the ${SITE_NAME} preview. Last updated ${LAST_UPDATED_DATE}.`}
+        description={`Only what is currently true for ${SITE_NAME}. Last updated ${LAST_UPDATED_DATE}.`}
       />
 
       <div className="flex max-w-3xl flex-col gap-6 text-sm leading-relaxed text-ink-secondary">
@@ -38,8 +38,8 @@ export default function PrivacyPage() {
           </h2>
           <p>
             {SITE_NAME} does not currently have user accounts, sign-in, profiles,
-            or public uploads. You can browse and search the sample archive
-            without entering personal details.
+            or public uploads. You can browse and search the archive without
+            entering personal details.
           </p>
         </section>
 
@@ -59,13 +59,13 @@ export default function PrivacyPage() {
               : remembers whether you chose light or dark mode (also migrates
               and removes an older{" "}
               <code className="font-mono text-xs text-ink">paperhub-theme</code>{" "}
-              key if found from a previous preview).
+              key if found from an earlier version).
             </li>
             <li>
               <code className="font-mono text-xs text-ink">
                 purana-parcha-saved
               </code>
-              : stores the IDs of sample listings you save to{" "}
+              : stores the IDs of listings you save to{" "}
               <span className="text-ink">Saved on this device</span>.
             </li>
           </ul>
@@ -80,7 +80,7 @@ export default function PrivacyPage() {
             No analytics or ad cookies
           </h2>
           <p>
-            This preview does not load third-party analytics scripts, advertising
+            This site does not load third-party analytics scripts, advertising
             trackers, or tracking cookies. Fonts are bundled through Next.js
             rather than loaded from a third-party font endpoint at visit time.
           </p>

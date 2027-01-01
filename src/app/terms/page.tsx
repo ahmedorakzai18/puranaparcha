@@ -3,12 +3,18 @@ import Link from "next/link";
 import InfoPageHeader from "@/components/info-page-header";
 import {
   CONTACT_EMAIL,
+  DEPARTMENTS,
   INDEPENDENCE_NOTICE,
   LAST_UPDATED_DATE,
   SITE_NAME,
+  computeArchiveCoverage,
+  formatAvailabilitySummary,
 } from "@/lib/catalog";
 import { getIndexingDecision, getRobotsMetadata } from "@/lib/seo-policy";
-import { getActiveSeoConfig } from "@/lib/server-catalog";
+import {
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 
 const pageDecision = getIndexingDecision(
   { routeType: "info", path: "/terms" },
@@ -17,7 +23,7 @@ const pageDecision = getIndexingDecision(
 
 export const metadata: Metadata = {
   title: `Terms | ${SITE_NAME}`,
-  description: `Basic terms of use for the ${SITE_NAME} student-built past paper archive preview.`,
+  description: `Basic terms of use for the ${SITE_NAME} student-built past paper archive.`,
   alternates: pageDecision.canonicalPath
     ? { canonical: pageDecision.canonicalPath }
     : undefined,
@@ -25,6 +31,26 @@ export const metadata: Metadata = {
 };
 
 export default function TermsPage() {
+  const coverage = computeArchiveCoverage(
+    getActiveVisiblePublicPapers(),
+    DEPARTMENTS,
+  );
+  const availabilitySummary = formatAvailabilitySummary({
+    real: coverage.real,
+    sample: coverage.sample,
+    visible: coverage.total,
+    withdrawn: coverage.withdrawn,
+  });
+  const isRealOnly = coverage.real > 0 && coverage.sample === 0;
+  const isSampleOnly = coverage.real === 0 && coverage.sample > 0;
+  const statusParagraph =
+    coverage.total === 0
+      ? "No past paper listings are currently published in the archive."
+      : isRealOnly
+        ? `The archive currently lists ${availabilitySummary}${coverage.attachedFileCount > 0 ? ` (${coverage.attachedFileCount} with downloadable PDFs)` : " (no downloadable PDFs attached yet)"}.`
+        : isSampleOnly
+          ? `The archive currently shows ${availabilitySummary} with no attached exam PDFs, official sources, or solutions.`
+          : `The archive currently lists ${availabilitySummary}. Any listing marked SAMPLE has no attached exam PDF, official source, or solution.`;
   return (
     <article className="flex flex-col gap-6">
       <InfoPageHeader
@@ -43,15 +69,13 @@ export default function TermsPage() {
 
         <section className="flex flex-col gap-2">
           <h2 className="text-base font-semibold text-ink">
-            Sample status and accuracy
+            Archive status and accuracy
           </h2>
           <p>
-            All listings currently shown in the archive are placeholder sample
-            entries with no attached exam PDFs, official sources, or solutions.
-            While we try to keep department names, labels, and course details
-            accurate, content is provided as-is for study reference and may
-            contain mistakes or incomplete details. Do not rely on this site as
-            an official university record.
+            {statusParagraph} While we try to keep department names, labels,
+            and course details accurate, content is provided as-is for study
+            reference and may contain mistakes or incomplete details. Do not rely
+            on this site as an official university record.
           </p>
         </section>
 

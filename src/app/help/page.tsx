@@ -20,7 +20,7 @@ const pageDecision = getIndexingDecision(
 
 export const metadata: Metadata = {
   title: `Help & FAQ | ${SITE_NAME}`,
-  description: `Frequently asked questions about finding papers, sample listings, saved items, requests, reports, and contributions on ${SITE_NAME}.`,
+  description: `Frequently asked questions about finding papers, listings, saved items, requests, reports, and contributions on ${SITE_NAME}.`,
   alternates: pageDecision.canonicalPath
     ? { canonical: pageDecision.canonicalPath }
     : undefined,
@@ -28,9 +28,12 @@ export const metadata: Metadata = {
 };
 
 export default function HelpPage() {
-  const coverageCopy = describeArchiveCoverage(
-    computeArchiveCoverage(getActiveVisiblePublicPapers(), DEPARTMENTS),
+  const coverage = computeArchiveCoverage(
+    getActiveVisiblePublicPapers(),
+    DEPARTMENTS,
   );
+  const coverageCopy = describeArchiveCoverage(coverage);
+  const isRealOnly = coverage.real > 0 && coverage.sample === 0;
   return (
     <article className="flex flex-col gap-6">
       <InfoPageHeader
@@ -60,7 +63,9 @@ export default function HelpPage() {
 
         <section className="flex flex-col gap-1.5 py-4">
           <h2 className="text-base font-semibold text-ink">
-            Why are listings marked SAMPLE with no files?
+            {isRealOnly
+              ? "What is currently in the archive?"
+              : "Why are listings marked SAMPLE with no files?"}
           </h2>
           <p className="text-sm leading-relaxed text-ink-secondary">
             {coverageCopy.helpSampleAnswer}
@@ -73,7 +78,7 @@ export default function HelpPage() {
           </h2>
           <p className="text-sm leading-relaxed text-ink-secondary">
             Click <strong className="font-medium text-ink">Save</strong> next to
-            any sample listing in the archive to bookmark it on{" "}
+            any listing in the archive to bookmark it on{" "}
             <Link
               href="/saved"
               className="font-medium text-ink underline decoration-rule-strong underline-offset-2 hover:decoration-ink"

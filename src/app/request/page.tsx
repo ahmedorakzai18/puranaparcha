@@ -29,7 +29,7 @@ export default function RequestPage() {
     <article className="flex flex-col gap-6">
       <InfoPageHeader
         title="Request a paper"
-        description={`Tell us which past paper or department you are looking for. Requests help guide what gets added once real uploads open.`}
+        description={`Tell us which past paper or department you are looking for. Requests help guide which papers and departments get added next.`}
       />
 
       <div className="flex max-w-3xl flex-col gap-5">

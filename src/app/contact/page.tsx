@@ -47,7 +47,7 @@ const CONTACT_DOORS = [
     href: "/request",
     buttonLabel: "Open Request form",
     description:
-      "Ask for a specific past paper or department to be considered once real uploads open.",
+      "Ask for a specific past paper or department to be considered for future additions to the archive.",
     include:
       "Include the institute, department, course or subject, semester, exam type, and year.",
   },
@@ -119,7 +119,7 @@ export default function ContactPage() {
           >
             Help / FAQ
           </Link>{" "}
-          for quick answers about sample listings, saved items, browsing, and
+          for quick answers about listings, saved items, browsing, and
           contributions.
         </p>
 

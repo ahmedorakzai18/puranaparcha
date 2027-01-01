@@ -79,7 +79,7 @@ export default function NotFoundClient({ papers }: NotFoundClientProps) {
             name="q"
             type="search"
             defaultValue={suggestedQuery}
-            placeholder="Course, department, topic, or paper ID"
+            placeholder="Course, department, or exam type"
             className="min-h-11 w-full rounded-control border border-rule-strong bg-background px-3 text-sm text-ink placeholder:text-ink-muted sm:min-h-10"
           />
         </div>

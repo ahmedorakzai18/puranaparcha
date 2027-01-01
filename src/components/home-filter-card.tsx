@@ -304,7 +304,11 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   }
 
   function handleApply() {
-    if (!hasActiveFilter || matchSummary.count === 0) return;
+    if (!hasActiveFilter) {
+      router.push("/papers");
+      return;
+    }
+    if (matchSummary.count === 0) return;
     if (matchSummary.count === 1 && matchSummary.singleMatchPath) {
       router.push(matchSummary.singleMatchPath);
       return;
@@ -317,8 +321,9 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
       ? "1 paper matches"
       : `${matchSummary.count} papers match`;
 
-  const ctaLabel =
-    matchSummary.count === 1
+  const ctaLabel = !hasActiveFilter
+    ? "Browse all"
+    : matchSummary.count === 1
       ? "Open paper"
       : `Show ${matchSummary.count} papers`;
 
@@ -454,7 +459,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
                 aria-expanded={isSubjectOpen}
                 aria-controls={listboxId}
                 aria-activedescendant={activeDescendant}
-                placeholder="Code or name (e.g. DS)"
+                placeholder="e.g. DBMS, Operating Systems"
                 value={displayedSubjectValue}
                 onFocus={() => {
                   setIsSubjectOpen(true);
@@ -472,7 +477,9 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
                   }
                 }}
                 onKeyDown={handleSubjectKeyDown}
-                className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background py-2 pl-3 pr-9 text-sm text-ink placeholder:text-ink-muted transition-colors hover:border-ink sm:min-h-10"
+                className={`min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background py-2 pl-3 ${
+                  displayedSubjectValue || selection.subject ? "pr-9" : "pr-3"
+                } text-sm text-ink placeholder:text-ink-muted transition-colors hover:border-ink sm:min-h-10`}
               />
               {(displayedSubjectValue || selection.subject) && (
                 <button
@@ -697,7 +704,27 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
           </div>
         </div>
 
-        <p className="order-1 border-t border-rule pt-3 text-xs leading-relaxed text-ink-muted sm:order-2 lg:pt-2">
+        {/* In-flow action bar (never overlaps focused controls on narrow mobile) */}
+        <div className="order-1 flex flex-col gap-2 border-t border-rule pt-3 sm:flex-row sm:items-center sm:justify-between lg:flex-col lg:items-stretch lg:gap-1.5 lg:pt-2">
+          <p
+            role="status"
+            aria-live="polite"
+            className="text-xs font-medium tabular-nums text-ink-secondary sm:text-sm lg:text-xs"
+          >
+            {countLabel}
+          </p>
+
+          <button
+            type="button"
+            onClick={handleApply}
+            disabled={hasActiveFilter && matchSummary.count === 0}
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-control bg-highlight px-5 py-2 text-sm font-semibold text-highlight-ink transition-colors hover:bg-highlight-hover disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-muted sm:min-h-10 sm:w-auto lg:w-full"
+          >
+            {ctaLabel}
+          </button>
+        </div>
+
+        <p className="order-2 border-t border-rule pt-3 text-xs leading-relaxed text-ink-muted lg:pt-2">
           Paper or subject missing?{" "}
           <Link
             href="/request"
@@ -714,26 +741,6 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
           </Link>{" "}
           it
         </p>
-
-        {/* Sticky action bar at bottom of filter card only on mobile */}
-        <div className="sticky bottom-0 z-20 order-2 -mx-4 -mb-4 flex flex-col gap-2 border-t border-rule bg-surface px-4 py-3 sm:static sm:order-1 sm:mx-0 sm:mb-0 sm:flex-row sm:items-center sm:justify-between sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3 lg:flex-col lg:items-stretch lg:gap-1.5 lg:pt-2">
-          <p
-            role="status"
-            aria-live="polite"
-            className="text-xs font-medium tabular-nums text-ink-secondary sm:text-sm lg:text-xs"
-          >
-            {countLabel}
-          </p>
-
-          <button
-            type="button"
-            onClick={handleApply}
-            disabled={!hasActiveFilter || matchSummary.count === 0}
-            className="inline-flex min-h-11 w-full items-center justify-center rounded-control bg-highlight px-5 py-2 text-sm font-semibold text-highlight-ink transition-colors hover:bg-highlight-hover disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-muted sm:min-h-10 sm:w-auto lg:w-full"
-          >
-            {ctaLabel}
-          </button>
-        </div>
       </div>
     </section>
   );

@@ -125,12 +125,12 @@ export default function HeaderSearchPanel({
           action="/search"
           method="get"
           role="search"
-          aria-label="Search departments, semesters, courses, exam types, and sample papers"
+          aria-label="Search departments, semesters, courses, exam types, and papers"
           onSubmit={handleSubmit}
           className="flex flex-wrap items-stretch gap-2 sm:flex-nowrap"
         >
           <label htmlFor={`${id}-input`} className="sr-only">
-            Search departments, semesters, courses, exam types, and sample papers
+            Search departments, semesters, courses, exam types, and papers
           </label>
           <input
             ref={inputRef}
@@ -278,7 +278,7 @@ export default function HeaderSearchPanel({
         ) : (
           <div className="flex flex-col gap-3 border border-rule bg-background p-4">
             <p className="text-sm text-ink">
-              No departments, semesters, courses, exam types, or sample papers
+              No departments, semesters, courses, exam types, or papers
               match{" "}
               <span className="font-semibold">&ldquo;{trimmedQuery}&rdquo;</span>
               .

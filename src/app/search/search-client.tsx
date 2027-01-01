@@ -442,7 +442,7 @@ export default function SearchClient({ papers }: SearchClientProps) {
               aria-expanded={showAutocomplete}
               aria-controls={showAutocomplete ? "search-ac-listbox" : undefined}
               aria-activedescendant={showAutocomplete ? activeSuggestion?.id : undefined}
-              placeholder="e.g. Data Structures, sem 3, calculas, midterm, 2025"
+              placeholder="e.g. DBMS, Operating Systems, midterm, 2026"
               className="min-h-11 w-full min-w-0 rounded-control border border-rule-strong bg-background px-3 text-sm text-ink placeholder:text-ink-muted sm:min-h-10"
             />
           </div>

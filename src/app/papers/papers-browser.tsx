@@ -714,6 +714,8 @@ export default function PapersBrowser({
 
   const isYearOpen = yearOpenToggle ?? state.year !== null;
   const isTeacherOpen = teacherOpenToggle ?? Boolean(state.teacher);
+  const isEmptyDepartment =
+    total === 0 && Boolean(activeDepartment) && deptVisiblePapers.length === 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -851,11 +853,13 @@ export default function PapersBrowser({
         </div>
       )}
 
-      {/* Main layout: 280px left filter rail on desktop, stacked on top on mobile */}
+      {/* Main layout: 280px left filter rail on desktop, stacked on top on mobile (empty dept recovery first) */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-8">
         <aside
           aria-label="Filter papers"
-          className="min-w-0 flex flex-col gap-3 border border-rule bg-surface p-4"
+          className={`min-w-0 flex flex-col gap-3 border border-rule bg-surface p-4${
+            isEmptyDepartment ? " order-2 lg:order-1" : ""
+          }`}
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
@@ -1185,10 +1189,18 @@ export default function PapersBrowser({
         )}
         </aside>
 
-        <div className="flex min-w-0 flex-col gap-5">
+        <div
+          className={`flex min-w-0 flex-col gap-5${
+            isEmptyDepartment ? " order-1 lg:order-2" : ""
+          }`}
+        >
           {/* Active filter chips */}
           {(chips.length > 0 || hasInvalidFilters) && (
-            <div className="flex flex-wrap items-center gap-2 border border-rule bg-surface px-4 py-3">
+            <div
+              className={`flex flex-wrap items-center gap-2 border border-rule bg-surface px-4 py-3${
+                isEmptyDepartment ? " order-2" : ""
+              }`}
+            >
               {invalidQueryFilters.map((item) => (
                 <button
                   key={`invalid-${item.key}`}
@@ -1399,7 +1411,10 @@ export default function PapersBrowser({
       )}
 
       {/* Results list or zero-match recovery */}
-      <section aria-label="Paper listings" className="flex flex-col gap-3">
+      <section
+        aria-label="Paper listings"
+        className={`flex flex-col gap-3${isEmptyDepartment ? " order-1" : ""}`}
+      >
         {total === 0 ? (
           <div className="flex flex-col items-start gap-4 border border-dashed border-rule-strong bg-surface px-4 py-6 sm:px-5 sm:py-7">
             <div className="flex flex-col gap-1.5">
@@ -1568,7 +1583,7 @@ export default function PapersBrowser({
             )}
 
             <div className="flex flex-wrap gap-2">
-              {hasAnyFilter && (
+              {hasAnyFilter && !isEmptyDepartment && (
                 <button
                   type="button"
                   onClick={handleClearAll}
@@ -1576,6 +1591,14 @@ export default function PapersBrowser({
                 >
                   Clear all filters
                 </button>
+              )}
+              {isEmptyDepartment && (
+                <Link
+                  href="/papers"
+                  className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-background px-4 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
+                >
+                  Browse all departments
+                </Link>
               )}
               <Link
                 href={requestHref}

@@ -47,8 +47,8 @@ export default function ServiceWorkerRegister() {
         aria-live="polite"
         className="border-b border-rule bg-highlight-soft px-4 py-2 text-center text-xs font-medium text-ink"
       >
-        You appear to be offline. Your saved listings stay available on this
-        device.
+        You appear to be offline. Saved listing bookmarks stay available on this
+        device; PDF files are not cached offline.
       </div>
     );
   }

@@ -41,8 +41,8 @@ const SEMESTERS = [
 ];
 
 const STEPS = [
-  { number: 1 as const, label: "Paper kahan ka hai" },
-  { number: 2 as const, label: "Konsa paper" },
+  { number: 1 as const, label: "Department & course" },
+  { number: 2 as const, label: "Paper details" },
   { number: 3 as const, label: "Review & send" },
 ];
 
@@ -358,7 +358,7 @@ export default function RequestForm() {
         {currentStepInfo.label}
       </h2>
 
-      {/* Step 1: Paper kahan ka hai */}
+      {/* Step 1: Department & course */}
       {step === 1 && (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
@@ -489,7 +489,7 @@ export default function RequestForm() {
                   ? "request-course-hint request-course-error"
                   : "request-course-hint"
               }
-              placeholder="e.g. Data Structures"
+              placeholder="e.g. DBMS or Operating Systems"
               className="min-h-11 rounded-control border border-rule-strong bg-background px-3 py-2 text-sm text-ink placeholder:text-ink-muted"
             />
             <datalist id="request-course-suggestions">
@@ -498,7 +498,7 @@ export default function RequestForm() {
               ))}
             </datalist>
             <p id="request-course-hint" className="text-xs text-ink-muted">
-              Start typing to pick from sample catalog courses, or enter any
+              Start typing to pick from suggested courses, or enter any
               course name.
             </p>
             {errors.course && (
@@ -524,7 +524,7 @@ export default function RequestForm() {
         </div>
       )}
 
-      {/* Step 2: Konsa paper */}
+      {/* Step 2: Paper details */}
       {step === 2 && (
         <div className="flex flex-col gap-5">
           <fieldset

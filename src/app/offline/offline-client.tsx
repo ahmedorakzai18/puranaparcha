@@ -30,7 +30,8 @@ export default function OfflineClient() {
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-ink-secondary">
           Purana Parcha couldn&apos;t reach the network to load this page. Any
-          sample listings you saved remain available on this device.
+          listing bookmarks you saved remain available on this device; PDF
+          files are not cached offline.
         </p>
       </section>
 

@@ -6,11 +6,17 @@ import {
 } from "@/components/message-actions";
 import {
   CONTACT_EMAIL,
+  DEPARTMENTS,
   LAST_UPDATED_DATE,
   SITE_NAME,
+  computeArchiveCoverage,
+  formatAvailabilitySummary,
 } from "@/lib/catalog";
 import { getIndexingDecision, getRobotsMetadata } from "@/lib/seo-policy";
-import { getActiveSeoConfig } from "@/lib/server-catalog";
+import {
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 
 const pageDecision = getIndexingDecision(
   { routeType: "info", path: "/copyright" },
@@ -39,6 +45,18 @@ export const metadata: Metadata = {
 };
 
 export default function CopyrightPage() {
+  const coverage = computeArchiveCoverage(
+    getActiveVisiblePublicPapers(),
+    DEPARTMENTS,
+  );
+  const availabilitySummary = formatAvailabilitySummary({
+    real: coverage.real,
+    sample: coverage.sample,
+    visible: coverage.total,
+    withdrawn: coverage.withdrawn,
+  });
+  const isRealOnly = coverage.real > 0 && coverage.sample === 0;
+
   return (
     <article className="flex flex-col gap-6">
       <InfoPageHeader
@@ -47,11 +65,15 @@ export default function CopyrightPage() {
       />
 
       <div className="border border-rule bg-highlight-soft px-4 py-3 text-sm leading-relaxed text-ink">
-        <span className="font-semibold">Launch rule:</span> real exam papers and
-        public contributions will not launch until this takedown process is active
-        and monitored at{" "}
+        <span className="font-semibold">Takedown notice:</span> removal requests
+        are handled at{" "}
         <span className="font-mono text-xs font-semibold">{CONTACT_EMAIL}</span>
-        . Right now, the archive holds sample placeholder listings only.
+        .{" "}
+        {isRealOnly
+          ? `The archive currently lists ${availabilitySummary}; public uploads are not open yet.`
+          : coverage.total === 0
+            ? "No listings are published yet, and public uploads are not open yet."
+            : `The archive currently lists ${availabilitySummary}; public uploads are not open yet.`}
       </div>
 
       <div className="flex max-w-3xl flex-col gap-6 text-sm leading-relaxed text-ink-secondary">

@@ -5,9 +5,18 @@ import {
   MessageActions,
   MonitoredEmailBox,
 } from "@/components/message-actions";
-import { CONTACT_EMAIL, SITE_NAME } from "@/lib/catalog";
+import {
+  CONTACT_EMAIL,
+  DEPARTMENTS,
+  SITE_NAME,
+  computeArchiveCoverage,
+  formatAvailabilitySummary,
+} from "@/lib/catalog";
 import { getIndexingDecision, getRobotsMetadata } from "@/lib/seo-policy";
-import { getActiveSeoConfig } from "@/lib/server-catalog";
+import {
+  getActiveSeoConfig,
+  getActiveVisiblePublicPapers,
+} from "@/lib/server-catalog";
 
 const pageDecision = getIndexingDecision(
   { routeType: "info", path: "/contribute" },
@@ -37,6 +46,18 @@ export const metadata: Metadata = {
 };
 
 export default function ContributePage() {
+  const coverage = computeArchiveCoverage(
+    getActiveVisiblePublicPapers(),
+    DEPARTMENTS,
+  );
+  const availabilitySummary = formatAvailabilitySummary({
+    real: coverage.real,
+    sample: coverage.sample,
+    visible: coverage.total,
+    withdrawn: coverage.withdrawn,
+  });
+  const isSampleOnly = coverage.real === 0 && coverage.sample > 0;
+
   return (
     <article className="flex flex-col gap-6">
       <InfoPageHeader
@@ -45,16 +66,21 @@ export default function ContributePage() {
       />
 
       <div className="border border-rule bg-highlight-soft px-4 py-3 text-sm leading-relaxed text-ink">
-        <span className="font-semibold">No upload form yet:</span> the archive is
-        currently a sample preview. Real papers and public uploads will only
-        open after the review and{" "}
+        <span className="font-semibold">No upload form yet:</span>{" "}
+        {coverage.total === 0
+          ? "no listings are published yet."
+          : isSampleOnly
+            ? `the archive currently shows ${availabilitySummary}.`
+            : `the archive currently lists ${availabilitySummary}.`}{" "}
+        Public uploads will only open once self-service submission review and
+        the{" "}
         <Link
           href="/copyright"
           className="font-medium underline decoration-rule-strong underline-offset-2 hover:decoration-ink"
         >
           Copyright / Takedown
         </Link>{" "}
-        process is active.
+        workflow are ready.
       </div>
 
       <div className="flex max-w-3xl flex-col gap-6 text-sm leading-relaxed text-ink-secondary">
@@ -76,7 +102,7 @@ export default function ContributePage() {
             </li>
             <li>
               <span className="font-medium text-ink">Send by email first:</span>{" "}
-              during the preview stage, prepare an email to{" "}
+              while public uploads are closed, prepare an email to{" "}
               <span className="font-mono text-xs font-semibold text-ink">
                 {CONTACT_EMAIL}
               </span>{" "}
@@ -164,7 +190,7 @@ export default function ContributePage() {
               href="/papers"
               className="inline-flex min-h-11 items-center justify-center rounded-control border border-rule-strong bg-background px-4 py-2 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-surface-subtle sm:min-h-10"
             >
-              Browse current preview
+              {isSampleOnly ? "Browse current preview" : "Browse archive"}
             </Link>
           </div>
         </section>

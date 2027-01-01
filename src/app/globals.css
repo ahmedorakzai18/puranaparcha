@@ -64,6 +64,7 @@ html {
   color: var(--ink);
   color-scheme: light;
   scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: 1.5rem;
 }
 
 html.dark {
@@ -111,5 +112,5 @@ body {
 }
 
 html:has([data-sticky-back-link]) {
-  scroll-padding-top: 7.5rem;
+  scroll-padding-top: 8rem;
 }
