@@ -133,6 +133,10 @@ export default function SearchClient({ papers }: SearchClientProps) {
   }));
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [yearOpenToggle, setYearOpenToggle] = useState<boolean | null>(null);
+  const [teacherOpenToggle, setTeacherOpenToggle] = useState<boolean | null>(
+    null,
+  );
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
 
   const syncedInput = syncSearchInputWithUrl(inputState, urlKey, filters.q);
@@ -225,6 +229,8 @@ export default function SearchClient({ papers }: SearchClientProps) {
 
   function handleClearAll() {
     resetLocalInput("");
+    setYearOpenToggle(null);
+    setTeacherOpenToggle(null);
     track("facet_change", { source: "search_page", action: "clear_all" });
   }
 
@@ -396,6 +402,8 @@ export default function SearchClient({ papers }: SearchClientProps) {
 
   const startItem = result.total === 0 ? 0 : (result.page - 1) * PAGE_SIZE + 1;
   const endItem = Math.min(result.page * PAGE_SIZE, result.total);
+  const isYearOpen = yearOpenToggle ?? filters.year.length > 0;
+  const isTeacherOpen = teacherOpenToggle ?? filters.teacher.length > 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -625,118 +633,57 @@ export default function SearchClient({ papers }: SearchClientProps) {
       )}
 
       {/* Main layout: facet sidebar + results */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-8">
         <aside
           aria-label="Search filters"
-          className="flex flex-col gap-4 border border-rule bg-surface p-4"
+          className="min-w-0 flex flex-col gap-3 border border-rule bg-surface p-4 lg:p-3.5"
         >
           <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
             Filters
           </h2>
 
           {/* Department */}
-          <fieldset className="flex flex-col gap-1.5 border-t border-rule pt-3">
-            <legend className="text-xs font-semibold text-ink">Department</legend>
-            <div className="flex max-h-52 flex-col gap-0.5 overflow-y-auto pr-1">
-              {result.facets.department.map((option) => (
-                <label
-                  key={option.value}
-                  className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={option.active}
-                      onChange={() => {
-                        track("facet_change", {
-                          source: "search_page",
-                          facet: "dept",
-                          value: option.value,
-                        });
-                        navigateWith({
-                          dept: toggleListValue(filters.dept, option.value),
-                        });
-                      }}
-                      className="h-4 w-4 accent-[var(--highlight)]"
-                    />
-                    <span className="truncate">{option.label}</span>
-                  </span>
-                  <span className="shrink-0 tabular-nums text-ink-muted">
-                    {option.count}
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <div className="min-w-0 border-t border-rule pt-2.5">
+            <fieldset className="min-w-0 flex flex-col gap-1.5">
+              <legend className="text-xs font-semibold text-ink">Department</legend>
+              <div className="flex max-h-52 flex-col gap-0.5 overflow-y-auto pr-1 lg:max-h-none lg:overflow-visible lg:pr-0">
+                {result.facets.department.map((option) => (
+                  <label
+                    key={option.value}
+                    className="flex min-h-9 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
+                  >
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={option.active}
+                        onChange={() => {
+                          track("facet_change", {
+                            source: "search_page",
+                            facet: "dept",
+                            value: option.value,
+                          });
+                          navigateWith({
+                            dept: toggleListValue(filters.dept, option.value),
+                          });
+                        }}
+                        className="h-4 w-4 shrink-0 accent-[var(--highlight)]"
+                      />
+                      <span className="min-w-0 truncate">{option.label}</span>
+                    </span>
+                    <span className="shrink-0 tabular-nums text-ink-muted">
+                      {option.count}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </div>
 
           {/* Semester */}
-          <fieldset className="flex flex-col gap-1.5 border-t border-rule pt-3">
-            <legend className="text-xs font-semibold text-ink">Semester</legend>
-            {result.facets.semester.map((option) => (
-              <label
-                key={option.value}
-                className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
-              >
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={option.active}
-                    onChange={() => {
-                      track("facet_change", {
-                        source: "search_page",
-                        facet: "semester",
-                        value: option.value,
-                      });
-                      navigateWith({
-                        semester: toggleListValue(filters.semester, option.value),
-                      });
-                    }}
-                    className="h-4 w-4 accent-[var(--highlight)]"
-                  />
-                  <span>{option.label}</span>
-                </span>
-                <span className="tabular-nums text-ink-muted">{option.count}</span>
-              </label>
-            ))}
-          </fieldset>
-
-          {/* Exam */}
-          <fieldset className="flex flex-col gap-1.5 border-t border-rule pt-3">
-            <legend className="text-xs font-semibold text-ink">Exam type</legend>
-            {result.facets.exam.map((option) => (
-              <label
-                key={option.value}
-                className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
-              >
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={option.active}
-                    onChange={() => {
-                      track("facet_change", {
-                        source: "search_page",
-                        facet: "exam",
-                        value: option.value,
-                      });
-                      navigateWith({
-                        exam: toggleListValue(filters.exam, option.value),
-                      });
-                    }}
-                    className="h-4 w-4 accent-[var(--highlight)]"
-                  />
-                  <span>{option.label}</span>
-                </span>
-                <span className="tabular-nums text-ink-muted">{option.count}</span>
-              </label>
-            ))}
-          </fieldset>
-
-          {/* Year */}
-          <fieldset className="flex flex-col gap-1.5 border-t border-rule pt-3">
-            <legend className="text-xs font-semibold text-ink">Year</legend>
-            {result.facets.year.map((option) => {
-              const yearNum = Number(option.value);
-              return (
+          <div className="border-t border-rule pt-2.5">
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="text-xs font-semibold text-ink">Semester</legend>
+              {result.facets.semester.map((option) => (
                 <label
                   key={option.value}
                   className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
@@ -748,121 +695,282 @@ export default function SearchClient({ papers }: SearchClientProps) {
                       onChange={() => {
                         track("facet_change", {
                           source: "search_page",
-                          facet: "year",
+                          facet: "semester",
                           value: option.value,
                         });
                         navigateWith({
-                          year: toggleListValue(filters.year, yearNum),
+                          semester: toggleListValue(filters.semester, option.value),
                         });
                       }}
                       className="h-4 w-4 accent-[var(--highlight)]"
                     />
-                    <span className="tabular-nums">{option.label}</span>
+                    <span>{option.label}</span>
                   </span>
-                  <span className="tabular-nums text-ink-muted">
-                    {option.count}
-                  </span>
+                  <span className="tabular-nums text-ink-muted">{option.count}</span>
                 </label>
-              );
-            })}
-          </fieldset>
+              ))}
+            </fieldset>
+          </div>
 
-          {/* Teacher facet — only shown when recorded values exist */}
-          {result.facets.teacher.length > 0 && (
-            <fieldset className="flex flex-col gap-1.5 border-t border-rule pt-3">
-              <legend className="text-xs font-semibold text-ink">Teacher</legend>
-              {result.facets.teacher.map((option) => (
+          {/* Exam */}
+          <div className="border-t border-rule pt-2.5">
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="text-xs font-semibold text-ink">Exam type</legend>
+              {result.facets.exam.map((option) => (
                 <label
                   key={option.value}
                   className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
                 >
-                  <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex items-center gap-2">
                     <input
                       type="checkbox"
                       checked={option.active}
-                      onChange={() =>
+                      onChange={() => {
+                        track("facet_change", {
+                          source: "search_page",
+                          facet: "exam",
+                          value: option.value,
+                        });
                         navigateWith({
-                          teacher: toggleListValue(filters.teacher, option.value),
-                        })
-                      }
+                          exam: toggleListValue(filters.exam, option.value),
+                        });
+                      }}
                       className="h-4 w-4 accent-[var(--highlight)]"
                     />
-                    <span className="truncate">{option.label}</span>
+                    <span>{option.label}</span>
                   </span>
-                  <span className="tabular-nums text-ink-muted">
-                    {option.count}
-                  </span>
+                  <span className="tabular-nums text-ink-muted">{option.count}</span>
                 </label>
               ))}
             </fieldset>
+          </div>
+
+          {/* Year (collapsible) */}
+          <div className="flex flex-col border-t border-rule pt-2">
+            <button
+              type="button"
+              aria-expanded={isYearOpen}
+              aria-controls={isYearOpen ? "search-facet-year-panel" : undefined}
+              onClick={() =>
+                setYearOpenToggle((prev) => !(prev ?? filters.year.length > 0))
+              }
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle sm:min-h-9"
+            >
+              <span>Year</span>
+              <span className="flex shrink-0 items-center gap-1.5">
+                {!isYearOpen && filters.year.length > 0 && (
+                  <span className="tabular-nums text-[11px] font-semibold text-highlight-text">
+                    {filters.year.length === 1
+                      ? String(filters.year[0])
+                      : `${filters.year.length} selected`}
+                  </span>
+                )}
+                <svg
+                  aria-hidden="true"
+                  width="12"
+                  height="12"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isYearOpen ? "rotate-180" : ""}`}
+                >
+                  <path d="M4 6l4 4 4-4" />
+                </svg>
+              </span>
+            </button>
+            {isYearOpen && (
+              <fieldset
+                id="search-facet-year-panel"
+                className="flex flex-col gap-1 pt-1.5"
+              >
+                <legend className="sr-only">Year</legend>
+                {result.facets.year.map((option) => {
+                  const yearNum = Number(option.value);
+                  return (
+                    <label
+                      key={option.value}
+                      className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
+                    >
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={option.active}
+                          onChange={() => {
+                            track("facet_change", {
+                              source: "search_page",
+                              facet: "year",
+                              value: option.value,
+                            });
+                            navigateWith({
+                              year: toggleListValue(filters.year, yearNum),
+                            });
+                          }}
+                          className="h-4 w-4 accent-[var(--highlight)]"
+                        />
+                        <span className="tabular-nums">{option.label}</span>
+                      </span>
+                      <span className="tabular-nums text-ink-muted">
+                        {option.count}
+                      </span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            )}
+          </div>
+
+          {/* Teacher facet (collapsible) — only shown when recorded values exist */}
+          {result.facets.teacher.length > 0 && (
+            <div className="min-w-0 flex flex-col border-t border-rule pt-2">
+              <button
+                type="button"
+                aria-expanded={isTeacherOpen}
+                aria-controls={
+                  isTeacherOpen ? "search-facet-teacher-panel" : undefined
+                }
+                onClick={() =>
+                  setTeacherOpenToggle(
+                    (prev) => !(prev ?? filters.teacher.length > 0),
+                  )
+                }
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1.5 text-left text-xs font-semibold text-ink transition-colors hover:bg-surface-subtle sm:min-h-9"
+              >
+                <span className="min-w-0 truncate">Teacher</span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {!isTeacherOpen && filters.teacher.length > 0 && (
+                    <span className="tabular-nums text-[11px] font-semibold text-highlight-text">
+                      {filters.teacher.length} selected
+                    </span>
+                  )}
+                  <svg
+                    aria-hidden="true"
+                    width="12"
+                    height="12"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isTeacherOpen ? "rotate-180" : ""}`}
+                  >
+                    <path d="M4 6l4 4 4-4" />
+                  </svg>
+                </span>
+              </button>
+              {isTeacherOpen && (
+                <fieldset
+                  id="search-facet-teacher-panel"
+                  className="min-w-0 flex flex-col gap-1 pt-1.5"
+                >
+                  <legend className="sr-only">Teacher</legend>
+                  {result.facets.teacher.map((option) => (
+                    <label
+                      key={option.value}
+                      className="flex min-h-9 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
+                    >
+                      <span className="flex min-w-0 flex-1 items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={option.active}
+                          onChange={() =>
+                            navigateWith({
+                              teacher: toggleListValue(
+                                filters.teacher,
+                                option.value,
+                              ),
+                            })
+                          }
+                          className="h-4 w-4 shrink-0 accent-[var(--highlight)]"
+                        />
+                        <span className="min-w-0 truncate">{option.label}</span>
+                      </span>
+                      <span className="shrink-0 tabular-nums text-ink-muted">
+                        {option.count}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+            </div>
           )}
 
           {/* Section facet — only shown when recorded values exist */}
           {result.facets.section.length > 0 && (
-            <fieldset className="flex flex-col gap-1.5 border-t border-rule pt-3">
-              <legend className="text-xs font-semibold text-ink">
-                Section / group
-              </legend>
-              {result.facets.section.map((option) => (
+            <div className="min-w-0 border-t border-rule pt-2.5">
+              <fieldset className="min-w-0 flex flex-col gap-1.5">
+                <legend className="text-xs font-semibold text-ink">
+                  Section / group
+                </legend>
+                {result.facets.section.map((option) => (
+                  <label
+                    key={option.value}
+                    className="flex min-h-9 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
+                  >
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={option.active}
+                        onChange={() =>
+                          navigateWith({
+                            section: toggleListValue(filters.section, option.value),
+                          })
+                        }
+                        className="h-4 w-4 shrink-0 accent-[var(--highlight)]"
+                      />
+                      <span className="min-w-0 truncate">{option.label}</span>
+                    </span>
+                    <span className="shrink-0 tabular-nums text-ink-muted">
+                      {option.count}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            </div>
+          )}
+
+          {/* Status */}
+          <div className="border-t border-rule pt-2.5">
+            <fieldset className="flex flex-col gap-1.5">
+              <legend className="text-xs font-semibold text-ink">Status</legend>
+              {result.facets.status.map((option) => (
                 <label
                   key={option.value}
                   className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
                 >
-                  <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex items-center gap-2">
                     <input
                       type="checkbox"
                       checked={option.active}
-                      onChange={() =>
+                      onChange={() => {
+                        track("facet_change", {
+                          source: "search_page",
+                          facet: "status",
+                          value: option.value,
+                        });
                         navigateWith({
-                          section: toggleListValue(filters.section, option.value),
-                        })
-                      }
+                          status: toggleListValue(filters.status, option.value),
+                        });
+                      }}
                       className="h-4 w-4 accent-[var(--highlight)]"
                     />
-                    <span className="truncate">{option.label}</span>
+                    <span>{option.label}</span>
                   </span>
-                  <span className="tabular-nums text-ink-muted">
-                    {option.count}
-                  </span>
+                  <span className="tabular-nums text-ink-muted">{option.count}</span>
                 </label>
               ))}
             </fieldset>
-          )}
-
-          {/* Status */}
-          <fieldset className="flex flex-col gap-1.5 border-t border-rule pt-3">
-            <legend className="text-xs font-semibold text-ink">Status</legend>
-            {result.facets.status.map((option) => (
-              <label
-                key={option.value}
-                className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-control px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink"
-              >
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={option.active}
-                    onChange={() => {
-                      track("facet_change", {
-                        source: "search_page",
-                        facet: "status",
-                        value: option.value,
-                      });
-                      navigateWith({
-                        status: toggleListValue(filters.status, option.value),
-                      });
-                    }}
-                    className="h-4 w-4 accent-[var(--highlight)]"
-                  />
-                  <span>{option.label}</span>
-                </span>
-                <span className="tabular-nums text-ink-muted">{option.count}</span>
-              </label>
-            ))}
-          </fieldset>
+          </div>
         </aside>
 
         {/* Results area */}
-        <section aria-label="Search results" className="flex min-w-0 flex-col gap-4">
+        <section
+          aria-label="Search results"
+          className="flex min-w-0 flex-col gap-4"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p
               role="status"

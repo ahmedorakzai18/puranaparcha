@@ -71,7 +71,9 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   const listboxId = `${baseId}-subject-listbox`;
   const examId = `${baseId}-exam`;
   const yearId = `${baseId}-year`;
+  const yearPanelId = `${baseId}-year-panel`;
   const teacherId = `${baseId}-teacher`;
+  const teacherPanelId = `${baseId}-teacher-panel`;
 
   const storedRaw = useSyncExternalStore(
     homeFilterStore.subscribe,
@@ -87,6 +89,10 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
   const [subjectInput, setSubjectInput] = useState<string | null>(null);
   const [isSubjectOpen, setIsSubjectOpen] = useState(false);
   const [activeSubjectIndex, setActiveSubjectIndex] = useState(-1);
+  const [yearOpenToggle, setYearOpenToggle] = useState<boolean | null>(null);
+  const [teacherOpenToggle, setTeacherOpenToggle] = useState<boolean | null>(
+    null,
+  );
   const comboboxWrapperRef = useRef<HTMLDivElement | null>(null);
 
   const options = useMemo(
@@ -292,6 +298,8 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
     setSubjectInput(null);
     setIsSubjectOpen(false);
     setActiveSubjectIndex(-1);
+    setYearOpenToggle(null);
+    setTeacherOpenToggle(null);
     homeFilterStore.clear();
   }
 
@@ -321,16 +329,19 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
       ? `${listboxId}-opt-${activeSubjectIndex}`
       : undefined;
 
+  const isYearOpen = yearOpenToggle ?? selection.year !== null;
+  const isTeacherOpen = teacherOpenToggle ?? Boolean(selection.teacher);
+
   return (
     <section
       aria-labelledby={`${baseId}-heading`}
-      className="border border-rule bg-surface p-4 sm:p-5"
+      className="border border-rule bg-surface p-4 sm:p-5 lg:p-3.5"
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4 lg:gap-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2
             id={`${baseId}-heading`}
-            className="text-sm font-semibold tracking-tight text-ink sm:text-base"
+            className="text-sm font-semibold tracking-tight text-ink sm:text-base lg:text-xs lg:uppercase lg:tracking-wider lg:text-ink-muted"
           >
             Find a paper
           </h2>
@@ -345,7 +356,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
         </div>
 
         {/* Primary row: Department, Semester, Subject */}
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:grid-cols-1 lg:gap-2.5">
           <div className="flex min-w-0 flex-col gap-1">
             <label
               htmlFor={deptId}
@@ -443,7 +454,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
                 aria-expanded={isSubjectOpen}
                 aria-controls={listboxId}
                 aria-activedescendant={activeDescendant}
-                placeholder="Type code or name (e.g. DS)"
+                placeholder="Code or name (e.g. DS)"
                 value={displayedSubjectValue}
                 onFocus={() => {
                   setIsSubjectOpen(true);
@@ -539,8 +550,8 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
           </div>
         </div>
 
-        {/* Secondary row (lighter visual weight): Exam, Year, Teacher */}
-        <div className="grid grid-cols-1 gap-3 border-t border-rule pt-3 sm:grid-cols-3">
+        {/* Secondary row (lighter visual weight): Exam + collapsible Year and Teacher */}
+        <div className="grid grid-cols-1 gap-3 border-t border-rule pt-3 sm:grid-cols-3 sm:items-start lg:grid-cols-1 lg:gap-2 lg:pt-2.5">
           <div className="flex min-w-0 flex-col gap-1">
             <label
               htmlFor={examId}
@@ -567,62 +578,126 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
             </select>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              htmlFor={yearId}
-              className="text-xs font-medium text-ink-secondary"
+          <div className="flex min-w-0 flex-col border-t border-rule pt-2 sm:border-t-0 sm:pt-0 lg:border-t lg:pt-2">
+            <button
+              type="button"
+              aria-expanded={isYearOpen}
+              aria-controls={isYearOpen ? yearPanelId : undefined}
+              onClick={() => setYearOpenToggle((prev) => !(prev ?? selection.year !== null))}
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:min-h-9"
             >
-              Year
-            </label>
-            <select
-              id={yearId}
-              value={selection.year !== null ? String(selection.year) : ""}
-              onChange={(event) => handleYearChange(event.target.value)}
-              className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-surface px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
-            >
-              <option value="">All years</option>
-              {options.years.map((yr) => (
-                <option
-                  key={yr.value}
-                  value={String(yr.value)}
-                  disabled={yr.disabled && selection.year !== yr.value}
+              <span className="min-w-0 truncate">Year</span>
+              <span className="flex shrink-0 items-center gap-1.5">
+                {!isYearOpen && selection.year !== null && (
+                  <span className="tabular-nums text-[11px] font-semibold text-highlight-text">
+                    {selection.year}
+                  </span>
+                )}
+                <svg
+                  aria-hidden="true"
+                  width="12"
+                  height="12"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isYearOpen ? "rotate-180" : ""}`}
                 >
-                  {yr.label} ({yr.count})
-                </option>
-              ))}
-            </select>
+                  <path d="M4 6l4 4 4-4" />
+                </svg>
+              </span>
+            </button>
+            {isYearOpen && (
+              <div id={yearPanelId} className="pt-1.5">
+                <label htmlFor={yearId} className="sr-only">
+                  Year
+                </label>
+                <select
+                  id={yearId}
+                  value={selection.year !== null ? String(selection.year) : ""}
+                  onChange={(event) => handleYearChange(event.target.value)}
+                  className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-surface px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
+                >
+                  <option value="">All years</option>
+                  {options.years.map((yr) => (
+                    <option
+                      key={yr.value}
+                      value={String(yr.value)}
+                      disabled={yr.disabled && selection.year !== yr.value}
+                    >
+                      {yr.label} ({yr.count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
-          <div className="flex min-w-0 flex-col gap-1">
-            <label
-              htmlFor={teacherId}
-              className="text-xs font-medium text-ink-secondary"
+          <div className="flex min-w-0 flex-col border-t border-rule pt-2 sm:border-t-0 sm:pt-0 lg:border-t lg:pt-2">
+            <button
+              type="button"
+              aria-expanded={isTeacherOpen}
+              aria-controls={isTeacherOpen ? teacherPanelId : undefined}
+              onClick={() =>
+                setTeacherOpenToggle((prev) => !(prev ?? Boolean(selection.teacher)))
+              }
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control px-1 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink sm:min-h-9"
             >
-              Teacher
-            </label>
-            <select
-              id={teacherId}
-              value={selection.teacher ?? ""}
-              onChange={(event) => handleTeacherChange(event.target.value)}
-              className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-surface px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
-            >
-              <option value="">All teachers</option>
-              {visibleTeachers.map((teacher) => (
-                <option
-                  key={teacher.value}
-                  value={teacher.value}
-                  disabled={
-                    teacher.disabled && selection.teacher !== teacher.value
-                  }
+              <span className="min-w-0 truncate">Teacher</span>
+              <span className="flex min-w-0 max-w-[65%] shrink items-center gap-1.5">
+                {!isTeacherOpen && selection.teacher && (
+                  <span className="min-w-0 truncate text-[11px] font-semibold text-highlight-text">
+                    {selection.teacher}
+                  </span>
+                )}
+                <svg
+                  aria-hidden="true"
+                  width="12"
+                  height="12"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={`shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${isTeacherOpen ? "rotate-180" : ""}`}
                 >
-                  {teacher.label} ({teacher.count})
-                </option>
-              ))}
-            </select>
+                  <path d="M4 6l4 4 4-4" />
+                </svg>
+              </span>
+            </button>
+            {isTeacherOpen && (
+              <div id={teacherPanelId} className="pt-1.5">
+                <label htmlFor={teacherId} className="sr-only">
+                  Teacher
+                </label>
+                <select
+                  id={teacherId}
+                  value={selection.teacher ?? ""}
+                  onChange={(event) => handleTeacherChange(event.target.value)}
+                  className="min-h-11 w-full min-w-0 rounded-control border border-rule bg-surface px-3 text-sm text-ink-secondary transition-colors hover:border-rule-strong hover:text-ink sm:min-h-9 sm:text-xs"
+                >
+                  <option value="">All teachers</option>
+                  {visibleTeachers.map((teacher) => (
+                    <option
+                      key={teacher.value}
+                      value={teacher.value}
+                      disabled={
+                        teacher.disabled && selection.teacher !== teacher.value
+                      }
+                    >
+                      {teacher.label} ({teacher.count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         </div>
 
-        <p className="order-1 border-t border-rule pt-3 text-xs leading-relaxed text-ink-muted sm:order-2">
+        <p className="order-1 border-t border-rule pt-3 text-xs leading-relaxed text-ink-muted sm:order-2 lg:pt-2">
           Paper or subject missing?{" "}
           <Link
             href="/request"
@@ -641,11 +716,11 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
         </p>
 
         {/* Sticky action bar at bottom of filter card only on mobile */}
-        <div className="sticky bottom-0 z-20 order-2 -mx-4 -mb-4 flex flex-col gap-2 border-t border-rule bg-surface px-4 py-3 sm:static sm:order-1 sm:mx-0 sm:mb-0 sm:flex-row sm:items-center sm:justify-between sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3">
+        <div className="sticky bottom-0 z-20 order-2 -mx-4 -mb-4 flex flex-col gap-2 border-t border-rule bg-surface px-4 py-3 sm:static sm:order-1 sm:mx-0 sm:mb-0 sm:flex-row sm:items-center sm:justify-between sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-3 lg:flex-col lg:items-stretch lg:gap-1.5 lg:pt-2">
           <p
             role="status"
             aria-live="polite"
-            className="text-xs font-medium tabular-nums text-ink-secondary sm:text-sm"
+            className="text-xs font-medium tabular-nums text-ink-secondary sm:text-sm lg:text-xs"
           >
             {countLabel}
           </p>
@@ -654,7 +729,7 @@ export default function HomeFilterCard({ papers }: HomeFilterCardProps) {
             type="button"
             onClick={handleApply}
             disabled={!hasActiveFilter || matchSummary.count === 0}
-            className="inline-flex min-h-11 w-full items-center justify-center rounded-control bg-highlight px-5 py-2 text-sm font-semibold text-highlight-ink transition-colors hover:bg-highlight-hover disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-muted sm:min-h-10 sm:w-auto"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-control bg-highlight px-5 py-2 text-sm font-semibold text-highlight-ink transition-colors hover:bg-highlight-hover disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-ink-muted sm:min-h-10 sm:w-auto lg:w-full"
           >
             {ctaLabel}
           </button>

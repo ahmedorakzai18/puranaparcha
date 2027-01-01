@@ -113,12 +113,16 @@ export default function Home() {
         </div>
       </section>
 
-      <HomeFilterCard papers={visiblePapers} />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-8">
+        <div className="min-w-0">
+          <HomeFilterCard papers={visiblePapers} />
+        </div>
 
-      <section
-        aria-labelledby="guided-browse-heading"
-        className="flex flex-col gap-4 border-t border-rule pt-5 sm:gap-5 sm:pt-6"
-      >
+        <div className="flex min-w-0 flex-col gap-5 sm:gap-6">
+          <section
+            aria-labelledby="guided-browse-heading"
+            className="flex flex-col gap-4 border-t border-rule pt-5 sm:gap-5 sm:pt-6 lg:border-t-0 lg:pt-0"
+          >
         <div className="flex flex-col gap-1">
           <h2
             id="guided-browse-heading"
@@ -420,6 +424,8 @@ export default function Home() {
           </details>
         </div>
       </section>
+        </div>
+      </div>
 
       {publicationEnabled ? (
         <Suspense fallback={null}>
